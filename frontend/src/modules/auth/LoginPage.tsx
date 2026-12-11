@@ -19,10 +19,9 @@ import { useAuth } from './AuthContext';
 interface CompanyCardConfig {
   code: OrganizationCode;
   name: string;
-  tag: string;
+  sector: string;
   location: string;
   subtitle: string;
-  modules: string[];
   placeholderEmail: string;
 }
 
@@ -30,65 +29,20 @@ const COMPANIES: CompanyCardConfig[] = [
   {
     code: 'WAMIR',
     name: 'Wamir International School',
-    tag: 'Ensino & Formação',
-    location: 'Vilankulo • Inhambane',
-    subtitle: 'Portal académico-financeiro para inscrições, propinas, caixa diário e relatórios.',
-    modules: ['Inscrições & Alunos', 'Propinas', 'Caixa & Recibos'],
-    placeholderEmail: 'Ex.: admin@wamir.mz',
+    sector: 'Ensino & Formação',
+    location: 'Vilankulo, Inhambane',
+    subtitle: 'Inscrições, propinas, caixa diário e relatórios escolares.',
+    placeholderEmail: 'admin@wamir.mz',
   },
   {
     code: 'REI_SEGURANCA',
     name: 'Rei Segurança',
-    tag: 'Segurança Privada',
+    sector: 'Segurança Privada',
     location: 'Operações & Delegações',
-    subtitle: 'Gestão operacional de postos, efectivo, contratos, facturação e processamento salarial.',
-    modules: ['Postos & Escalas', 'Contratos & IVA', 'RH & Salários'],
-    placeholderEmail: 'Ex.: admin@reiseguranca.mz',
+    subtitle: 'Postos, escalas, contratos, facturação, RH e salários.',
+    placeholderEmail: 'admin@reiseguranca.mz',
   },
 ];
-
-function WamirEmblemSvg(): JSX.Element {
-  return (
-    <svg viewBox="0 0 48 48" fill="none" className="w-11 h-11" aria-hidden="true">
-      <rect width="48" height="48" rx="12" fill="rgba(255,255,255,0.12)" />
-      <path
-        d="M24 11L9 18.5L24 26L39 18.5L24 11Z"
-        stroke="white"
-        strokeWidth="2"
-        strokeLinejoin="round"
-      />
-      <path
-        d="M15 22.5V31C15 33.5 19 36 24 36C29 36 33 33.5 33 31V22.5"
-        stroke="white"
-        strokeWidth="2"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-      <path d="M37 20V29" stroke="#93C5FD" strokeWidth="2" strokeLinecap="round" />
-    </svg>
-  );
-}
-
-function ReiEmblemSvg(): JSX.Element {
-  return (
-    <svg viewBox="0 0 48 48" fill="none" className="w-11 h-11" aria-hidden="true">
-      <rect width="48" height="48" rx="12" fill="rgba(255,255,255,0.12)" />
-      <path
-        d="M24 10L36 15V24.5C36 31.8 30.8 36.8 24 39C17.2 36.8 12 31.8 12 24.5V15L24 10Z"
-        stroke="white"
-        strokeWidth="2"
-        strokeLinejoin="round"
-      />
-      <path
-        d="M19.5 24.5L22.5 27.5L29 21"
-        stroke="#93C5FD"
-        strokeWidth="2.2"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-    </svg>
-  );
-}
 
 export function LoginPage(): JSX.Element {
   const { login, verifyTwoFactor } = useAuth();
@@ -151,24 +105,19 @@ export function LoginPage(): JSX.Element {
   }
 
   return (
-    <div
-      className="min-h-screen relative flex items-center justify-center p-4 sm:p-6 bg-slate-950 bg-cover bg-center bg-no-repeat"
-      style={{ backgroundImage: "url('/login-bg.jpg')" }}
-    >
-      <div className="absolute inset-0 bg-slate-950/75 backdrop-blur-[2px]" aria-hidden="true" />
-
-      <div className="relative z-10 w-full max-w-3xl">
+    <div className="min-h-screen bg-slate-100 flex items-center justify-center p-4 sm:p-6">
+      <div className="w-full max-w-3xl">
         <div className="text-center mb-8">
-          <div className="inline-flex items-center justify-center w-12 h-12 rounded-xl bg-blue-900/90 border border-blue-700/60 shadow-lg mb-3">
-            <Building2 className="w-6 h-6 text-white" strokeWidth={1.75} />
+          <div className="inline-flex items-center justify-center w-11 h-11 rounded-lg bg-blue-900 text-white mb-3">
+            <Building2 className="w-5 h-5" strokeWidth={1.75} />
           </div>
-          <h1 className="text-2xl sm:text-3xl font-bold text-white tracking-tight">
+          <h1 className="text-2xl font-semibold text-slate-900 tracking-tight">
             Plataforma Grupo Holding
           </h1>
-          <p className="text-sm text-slate-300 mt-1.5">
+          <p className="text-sm text-slate-600 mt-1">
             {selectedOrg
-              ? `Autenticação exclusiva — ${selectedOrg.name}`
-              : 'Seleccione a instituição para aceder ao respectivo ambiente de gestão'}
+              ? `Iniciar sessão em ${selectedOrg.name}`
+              : 'Seleccione a instituição onde pretende entrar'}
           </p>
         </div>
 
@@ -181,76 +130,60 @@ export function LoginPage(): JSX.Element {
                   key={company.code}
                   type="button"
                   onClick={() => handleSelectCompany(company)}
-                  className="group text-left bg-white/95 hover:bg-white rounded-2xl overflow-hidden border border-slate-200/80 shadow-2xl transition-all duration-200 hover:-translate-y-1 hover:ring-2 hover:ring-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-700 flex flex-col"
+                  className={`group text-left bg-white rounded-lg border border-slate-200 border-t-4 ${
+                    isWamir ? 'border-t-blue-900' : 'border-t-slate-700'
+                  } p-6 shadow-sm hover:shadow-md hover:border-blue-900 transition-all focus:outline-none focus:ring-2 focus:ring-blue-900 flex flex-col justify-between`}
                 >
-                  <div
-                    className={`px-6 py-5 text-white relative overflow-hidden ${
-                      isWamir
-                        ? 'bg-gradient-to-br from-blue-950 via-blue-900 to-slate-900'
-                        : 'bg-gradient-to-br from-slate-950 via-slate-900 to-blue-950'
-                    }`}
-                  >
-                    <div className="flex items-start justify-between gap-4">
-                      {isWamir ? <WamirEmblemSvg /> : <ReiEmblemSvg />}
-                      <span className="inline-flex items-center px-2.5 py-1 rounded-full text-[11px] font-medium bg-white/15 text-blue-100 border border-white/15">
-                        {company.tag}
+                  <div>
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="w-11 h-11 rounded-lg bg-slate-100 border border-slate-200 text-blue-900 flex items-center justify-center shrink-0">
+                        {isWamir ? (
+                          <GraduationCap className="w-6 h-6" strokeWidth={1.75} />
+                        ) : (
+                          <Shield className="w-6 h-6" strokeWidth={1.75} />
+                        )}
+                      </div>
+                      <span className="text-xs font-medium text-slate-500 bg-slate-50 border border-slate-200 px-2.5 py-1 rounded">
+                        {company.sector}
                       </span>
                     </div>
-                    <h2 className="mt-4 text-lg font-bold tracking-tight text-white">
+
+                    <h2 className="mt-4 text-lg font-semibold text-slate-900">
                       {company.name}
                     </h2>
-                    <div className="mt-1 flex items-center gap-1.5 text-xs text-slate-300">
-                      <MapPin className="w-3.5 h-3.5 text-blue-300 shrink-0" strokeWidth={1.75} />
+                    <div className="mt-1 flex items-center gap-1.5 text-xs text-slate-500">
+                      <MapPin className="w-3.5 h-3.5 text-slate-400 shrink-0" strokeWidth={1.75} />
                       <span>{company.location}</span>
                     </div>
+                    <p className="mt-3 text-sm text-slate-600 leading-relaxed">
+                      {company.subtitle}
+                    </p>
                   </div>
 
-                  <div className="p-6 flex-1 flex flex-col justify-between">
-                    <div>
-                      <p className="text-xs text-slate-600 leading-relaxed">
-                        {company.subtitle}
-                      </p>
-                      <div className="mt-4 flex flex-wrap gap-1.5">
-                        {company.modules.map((mod) => (
-                          <span
-                            key={mod}
-                            className="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-medium bg-slate-100 text-slate-700 border border-slate-200"
-                          >
-                            {mod}
-                          </span>
-                        ))}
-                      </div>
-                    </div>
-
-                    <div className="mt-5 pt-4 border-t border-slate-100 flex items-center justify-between text-xs font-semibold text-blue-900 group-hover:text-blue-700">
-                      <span>Entrar no Portal</span>
-                      <span className="w-7 h-7 rounded-full bg-blue-50 group-hover:bg-blue-900 group-hover:text-white flex items-center justify-center transition-colors">
-                        <ArrowRight className="w-4 h-4" strokeWidth={2} />
-                      </span>
-                    </div>
+                  <div className="mt-6 pt-4 border-t border-slate-100 flex items-center justify-between text-sm font-medium text-blue-900 group-hover:text-blue-700">
+                    <span>Entrar</span>
+                    <ArrowRight className="w-4 h-4" strokeWidth={1.75} />
                   </div>
                 </button>
               );
             })}
           </div>
         ) : (
-          <div className="w-full max-w-md mx-auto bg-white/95 backdrop-blur-md border border-slate-200 rounded-2xl shadow-2xl overflow-hidden">
-            <div className="bg-slate-900 px-6 py-5 text-white flex items-center justify-between gap-3">
+          <div className="w-full max-w-md mx-auto bg-white border border-slate-200 rounded-lg shadow-sm overflow-hidden">
+            <div className="bg-slate-50 border-b border-slate-200 px-6 py-4 flex items-center justify-between gap-3">
               <div className="flex items-center gap-3 min-w-0">
-                <div className="w-10 h-10 rounded-lg bg-blue-900 flex items-center justify-center shrink-0">
+                <div className="w-10 h-10 rounded-lg bg-white border border-slate-200 text-blue-900 flex items-center justify-center shrink-0">
                   {selectedOrg.code === 'WAMIR' ? (
-                    <GraduationCap className="w-5 h-5 text-white" strokeWidth={1.75} />
+                    <GraduationCap className="w-5 h-5" strokeWidth={1.75} />
                   ) : (
-                    <Shield className="w-5 h-5 text-white" strokeWidth={1.75} />
+                    <Shield className="w-5 h-5" strokeWidth={1.75} />
                   )}
                 </div>
                 <div className="min-w-0">
-                  <h2 className="text-base font-semibold leading-tight truncate">
+                  <h2 className="text-sm font-semibold text-slate-900 leading-tight truncate">
                     {selectedOrg.name}
                   </h2>
-                  <p className="text-xs text-slate-300 mt-0.5">
-                    Credenciais exclusivas da instituição
-                  </p>
+                  <p className="text-xs text-slate-500 mt-0.5">{selectedOrg.sector}</p>
                 </div>
               </div>
               <button
@@ -260,7 +193,7 @@ export function LoginPage(): JSX.Element {
                   setErrorMessage(null);
                   setTempToken(null);
                 }}
-                className="inline-flex items-center gap-1 text-xs text-slate-300 hover:text-white px-2.5 py-1.5 rounded-md hover:bg-slate-800 shrink-0"
+                className="inline-flex items-center gap-1 text-xs font-medium text-slate-600 hover:text-slate-900 px-2.5 py-1.5 rounded-md border border-slate-200 bg-white hover:bg-slate-50 shrink-0"
               >
                 <ArrowLeft className="w-3.5 h-3.5" strokeWidth={1.75} />
                 <span>Trocar</span>

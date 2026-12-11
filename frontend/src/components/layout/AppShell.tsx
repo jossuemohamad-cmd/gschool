@@ -82,8 +82,8 @@ export function AppShell({
     const isCollapsed = !isMobileDrawer && collapsed;
 
     return (
-      <div className="flex flex-col h-full bg-slate-900 text-white">
-        <div className={`border-b border-slate-800 ${isCollapsed ? 'py-3 px-1.5' : 'p-4'}`}>
+      <div className="flex flex-col h-full bg-white text-slate-800">
+        <div className={`border-b border-slate-200 ${isCollapsed ? 'py-3 px-1.5' : 'p-4'}`}>
           <div
             className={`flex items-center ${
               isCollapsed ? 'justify-center' : 'justify-between'
@@ -95,10 +95,10 @@ export function AppShell({
               </div>
               {!isCollapsed ? (
                 <div className="min-w-0">
-                  <p className="text-sm font-semibold tracking-tight leading-none truncate">
+                  <p className="text-sm font-semibold tracking-tight text-slate-900 leading-none truncate">
                     Grupo Holding
                   </p>
-                  <p className="text-xs text-slate-400 mt-0.5 truncate">Gestão Integrada</p>
+                  <p className="text-xs text-slate-500 mt-0.5 truncate">Gestão Integrada</p>
                 </div>
               ) : null}
             </div>
@@ -107,7 +107,7 @@ export function AppShell({
               <button
                 type="button"
                 onClick={() => setDrawerOpen(false)}
-                className="md:hidden text-slate-400 hover:text-white p-1"
+                className="md:hidden text-slate-500 hover:text-slate-900 p-1"
                 aria-label="Fechar menu"
               >
                 <X className="w-5 h-5" strokeWidth={1.75} />
@@ -116,7 +116,7 @@ export function AppShell({
               <button
                 type="button"
                 onClick={() => setCollapsed(true)}
-                className="hidden md:inline-flex text-slate-400 hover:text-white p-1.5 rounded-md hover:bg-slate-800"
+                className="hidden md:inline-flex text-slate-500 hover:text-slate-900 p-1.5 rounded-md hover:bg-slate-100"
                 title="Recolher barra lateral"
                 aria-label="Recolher barra lateral"
               >
@@ -129,7 +129,7 @@ export function AppShell({
             <button
               type="button"
               onClick={() => setCollapsed(false)}
-              className="hidden md:flex w-full mt-3 items-center justify-center p-2 rounded-md text-slate-400 hover:text-white hover:bg-slate-800"
+              className="hidden md:flex w-full mt-3 items-center justify-center p-2 rounded-md text-slate-500 hover:text-slate-900 hover:bg-slate-100"
               title="Expandir barra lateral"
               aria-label="Expandir barra lateral"
             >
@@ -138,11 +138,11 @@ export function AppShell({
           ) : null}
 
           {!isCollapsed ? (
-            <div className="mt-4 flex items-center gap-2 px-3 py-2 rounded-md bg-blue-950/60 border border-slate-800 text-xs font-medium text-slate-200">
+            <div className="mt-4 flex items-center gap-2 px-3 py-2 rounded-md bg-slate-50 border border-slate-200 text-xs font-medium text-slate-800">
               {user.activeOrganization.code === 'WAMIR' ? (
-                <GraduationCap className="w-4 h-4 text-slate-300 shrink-0" strokeWidth={1.75} />
+                <GraduationCap className="w-4 h-4 text-blue-900 shrink-0" strokeWidth={1.75} />
               ) : (
-                <Shield className="w-4 h-4 text-slate-300 shrink-0" strokeWidth={1.75} />
+                <Shield className="w-4 h-4 text-blue-900 shrink-0" strokeWidth={1.75} />
               )}
               <span className="truncate">{user.activeOrganization.name}</span>
             </div>
@@ -173,8 +173,8 @@ export function AppShell({
                           isCollapsed ? 'justify-center px-2' : 'gap-3 px-3'
                         } py-2 rounded-md text-sm font-medium transition-colors ${
                           isActive
-                            ? 'bg-blue-900 text-white'
-                            : 'text-slate-300 hover:bg-blue-950 hover:text-white'
+                            ? 'bg-blue-50 text-blue-900 font-semibold'
+                            : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
                         }`}
                       >
                         <span className="shrink-0">{item.icon}</span>
@@ -195,7 +195,7 @@ export function AppShell({
     <div className="min-h-screen flex bg-slate-50">
       {/* Desktop Sidebar */}
       <aside
-        className={`hidden md:block shrink-0 border-r border-slate-800 transition-all duration-200 ${
+        className={`hidden md:block shrink-0 border-r border-slate-200 transition-all duration-200 ${
           collapsed ? 'w-14' : 'w-64'
         }`}
       >
