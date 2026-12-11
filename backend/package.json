@@ -5,6 +5,7 @@
   "private": true,
   "scripts": {
     "build": "prisma generate && nest build",
+    "vercel-build": "prisma generate && prisma migrate deploy && ts-node prisma/seed.ts && nest build",
     "format": "prettier --write \"src/**/*.ts\" \"test/**/*.ts\"",
     "start": "nest start",
     "start:dev": "nest start --watch",
