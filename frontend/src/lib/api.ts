@@ -1,0 +1,107 @@
+import type { OrganizationCode } from '../types/common';
+
+export class ApiError extends Error {
+  readonly status: number;
+
+  constructor(message: string, status: number) {
+    super(message);
+    this.name = 'ApiError';
+    this.status = status;
+  }
+}
+
+let activeOrganizationHeader: OrganizationCode | string | null = null;
+
+export function setApiOrganizationHeader(orgIdOrCode: OrganizationCode | string | null): void {
+  activeOrganizationHeader = orgIdOrCode;
+}
+
+export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const headers = new Headers(init.headers);
+
+  if (!(init.body instanceof FormData) && !headers.has('Content-Type')) {
+    headers.set('Content-Type', 'application/json');
+  }
+
+  if (activeOrganizationHeader) {
+    headers.set('X-Organization-ID', activeOrganizationHeader);
+  }
+
+  const response = await fetch(`/api${path}`, {
+    ...init,
+    headers,
+    credentials: 'include',
+  });
+
+  if (!response.ok) {
+    let message = 'Ocorreu um erro ao comunicar com o servidor.';
+    try {
+      const payload = (await response.json()) as { message?: string | string[] };
+      if (Array.isArray(payload.message)) {
+        message = payload.message.join(', ');
+      } else if (typeof payload.message === 'string') {
+        message = payload.message;
+      }
+    } catch {
+      // mantém mensagem padrão
+    }
+    throw new ApiError(message, response.status);
+  }
+
+  if (response.status === 204) {
+    return undefined as T;
+  }
+
+  return (await response.json()) as T;
+}
+
+export async function downloadAuthenticatedFile(
+  pathOrApiUrl: string,
+  filename?: string,
+): Promise<void> {
+  const normalizedPath = pathOrApiUrl.startsWith('/api')
+    ? pathOrApiUrl.slice(4)
+    : pathOrApiUrl;
+
+  const headers = new Headers();
+  if (activeOrganizationHeader) {
+    headers.set('X-Organization-ID', activeOrganizationHeader);
+  }
+
+  const response = await fetch(`/api${normalizedPath}`, {
+    method: 'GET',
+    headers,
+    credentials: 'include',
+  });
+
+  if (!response.ok) {
+    let message = 'Não foi possível transferir o ficheiro.';
+    try {
+      const payload = (await response.json()) as { message?: string | string[] };
+      if (Array.isArray(payload.message)) {
+        message = payload.message.join(', ');
+      } else if (typeof payload.message === 'string') {
+        message = payload.message;
+      }
+    } catch {
+      // mantém mensagem padrão
+    }
+    throw new ApiError(message, response.status);
+  }
+
+  const blob = await response.blob();
+  const objectUrl = URL.createObjectURL(blob);
+
+  if (filename) {
+    const link = document.createElement('a');
+    link.href = objectUrl;
+    link.download = filename;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+  } else {
+    window.open(objectUrl, '_blank', 'noopener,noreferrer');
+  }
+
+  setTimeout(() => URL.revokeObjectURL(objectUrl), 60_000);
+}

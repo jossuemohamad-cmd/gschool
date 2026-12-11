@@ -1,0 +1,72 @@
+import { Body, Controller, Get, Param, Patch, Post, Query, Res } from '@nestjs/common';
+import { WamirTuitionStatus } from '@prisma/client';
+import type { Response } from 'express';
+import { Auditable } from '../../../core/audit/audit.interceptor';
+import { CurrentOrg } from '../../../core/organizations/decorators/current-org.decorator';
+import { Roles } from '../../../core/organizations/guards/roles.guard';
+import { GenerateTuitionsDto, PayTuitionDto } from './tuition.dto';
+import { WamirTuitionService } from './tuition.service';
+
+@Controller('wamir/tuition')
+export class WamirTuitionController {
+  constructor(private readonly tuitionService: WamirTuitionService) {}
+
+  @Get()
+  findAll(
+    @CurrentOrg() organizationId: string,
+    @Query('referenceMonth') referenceMonth?: string,
+    @Query('classId') classId?: string,
+    @Query('status') status?: WamirTuitionStatus,
+    @Query('studentId') studentId?: string,
+  ) {
+    return this.tuitionService.findAll(organizationId, {
+      referenceMonth,
+      classId,
+      status,
+      studentId,
+    });
+  }
+
+  @Post('generate')
+  @Roles('ADMIN_ESCOLA', 'TESOURARIA')
+  @Auditable('WamirTuition')
+  generate(
+    @CurrentOrg() organizationId: string,
+    @Body() dto: GenerateTuitionsDto,
+  ) {
+    return this.tuitionService.generateMonthlyTuitions(organizationId, dto);
+  }
+
+  @Get(':id/invoice')
+  async downloadInvoice(
+    @CurrentOrg() organizationId: string,
+    @Param('id') id: string,
+    @Res() res: Response,
+  ): Promise<void> {
+    const { buffer, invoiceNumber } = await this.tuitionService.generateInvoicePdf(
+      organizationId,
+      id,
+    );
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', `inline; filename="${invoiceNumber}.pdf"`);
+    res.send(buffer);
+  }
+
+  @Post(':id/pay')
+  @Roles('ADMIN_ESCOLA', 'TESOURARIA')
+  @Auditable('WamirTuition')
+  pay(
+    @CurrentOrg() organizationId: string,
+    @Param('id') id: string,
+    @Body() dto: PayTuitionDto,
+  ) {
+    return this.tuitionService.payTuition(organizationId, id, dto.paymentMethod);
+  }
+
+  @Patch(':id/exempt')
+  @Roles('ADMIN_ESCOLA', 'DIRECTOR_ESCOLA')
+  @Auditable('WamirTuition')
+  exempt(@CurrentOrg() organizationId: string, @Param('id') id: string) {
+    return this.tuitionService.exemptTuition(organizationId, id);
+  }
+}

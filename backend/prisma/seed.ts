@@ -1,0 +1,171 @@
+import { OrganizationCode, Prisma, PrismaClient } from '@prisma/client';
+import * as bcrypt from 'bcrypt';
+
+const prisma = new PrismaClient();
+
+async function main(): Promise<void> {
+  const wamir = await prisma.organization.upsert({
+    where: { code: OrganizationCode.WAMIR },
+    update: {},
+    create: {
+      code: OrganizationCode.WAMIR,
+      name: 'Wamir International School',
+      nuit: '400100201',
+    },
+  });
+
+  const rei = await prisma.organization.upsert({
+    where: { code: OrganizationCode.REI_SEGURANCA },
+    update: {},
+    create: {
+      code: OrganizationCode.REI_SEGURANCA,
+      name: 'Rei Segurança',
+      nuit: '400100202',
+    },
+  });
+
+  const passwordHash = await bcrypt.hash('Holding@2026!', 12);
+
+  const director = await prisma.user.upsert({
+    where: { email: 'director@holding.mz' },
+    update: {},
+    create: {
+      name: 'Director Executivo',
+      email: 'director@holding.mz',
+      passwordHash,
+      isHoldingAdmin: true,
+      twoFactorEnabled: false,
+      active: true,
+    },
+  });
+
+  await prisma.userOrganizationRole.upsert({
+    where: {
+      userId_organizationId_roleCode: {
+        userId: director.id,
+        organizationId: wamir.id,
+        roleCode: 'DIRECTOR_EXECUTIVO',
+      },
+    },
+    update: {},
+    create: {
+      userId: director.id,
+      organizationId: wamir.id,
+      roleCode: 'DIRECTOR_EXECUTIVO',
+    },
+  });
+
+  await prisma.userOrganizationRole.upsert({
+    where: {
+      userId_organizationId_roleCode: {
+        userId: director.id,
+        organizationId: rei.id,
+        roleCode: 'DIRECTOR_EXECUTIVO',
+      },
+    },
+    update: {},
+    create: {
+      userId: director.id,
+      organizationId: rei.id,
+      roleCode: 'DIRECTOR_EXECUTIVO',
+    },
+  });
+
+  const wamirPasswordHash = await bcrypt.hash('Wamir@2026!', 12);
+  const wamirAdmin = await prisma.user.upsert({
+    where: { email: 'admin@wamir.mz' },
+    update: {},
+    create: {
+      name: 'Administração Wamir',
+      email: 'admin@wamir.mz',
+      passwordHash: wamirPasswordHash,
+      isHoldingAdmin: false,
+      twoFactorEnabled: false,
+      active: true,
+    },
+  });
+
+  await prisma.userOrganizationRole.upsert({
+    where: {
+      userId_organizationId_roleCode: {
+        userId: wamirAdmin.id,
+        organizationId: wamir.id,
+        roleCode: 'ADMIN_ESCOLA',
+      },
+    },
+    update: {},
+    create: {
+      userId: wamirAdmin.id,
+      organizationId: wamir.id,
+      roleCode: 'ADMIN_ESCOLA',
+    },
+  });
+
+  const reiPasswordHash = await bcrypt.hash('Rei@2026!', 12);
+  const reiAdmin = await prisma.user.upsert({
+    where: { email: 'admin@reiseguranca.mz' },
+    update: {},
+    create: {
+      name: 'Direcção Rei Segurança',
+      email: 'admin@reiseguranca.mz',
+      passwordHash: reiPasswordHash,
+      isHoldingAdmin: false,
+      twoFactorEnabled: false,
+      active: true,
+    },
+  });
+
+  await prisma.userOrganizationRole.upsert({
+    where: {
+      userId_organizationId_roleCode: {
+        userId: reiAdmin.id,
+        organizationId: rei.id,
+        roleCode: 'DIRECTOR_EXECUTIVO',
+      },
+    },
+    update: {},
+    create: {
+      userId: reiAdmin.id,
+      organizationId: rei.id,
+      roleCode: 'DIRECTOR_EXECUTIVO',
+    },
+  });
+
+  const wamirCourses = [
+    { name: 'Inglês', monthlyTuitionFee: '1550.00' },
+    { name: 'Informática', monthlyTuitionFee: '1550.00' },
+    { name: 'Contabilidade Básica com Recursos Humanos', monthlyTuitionFee: '1550.00' },
+    { name: 'Higiene, Segurança e Meio Ambiente no Trabalho (HSMAT)', monthlyTuitionFee: '1550.00' },
+    { name: 'Recepção, Mesa e Bar', monthlyTuitionFee: '1550.00' },
+    { name: 'Eletricidade Instaladora', monthlyTuitionFee: '2000.00' },
+    { name: 'Refrigeração e Climatização', monthlyTuitionFee: '2500.00' },
+    { name: 'Culinária Geral', monthlyTuitionFee: '2500.00' },
+  ];
+
+  for (const course of wamirCourses) {
+    const exists = await prisma.wamirClass.findFirst({
+      where: { organizationId: wamir.id, name: course.name, academicYear: 2026 },
+    });
+    if (!exists) {
+      await prisma.wamirClass.create({
+        data: {
+          organizationId: wamir.id,
+          name: course.name,
+          academicYear: 2026,
+          monthlyTuitionFee: new Prisma.Decimal(course.monthlyTuitionFee),
+        },
+      });
+    }
+  }
+
+  console.log('Seed concluído:', { wamir: wamir.code, rei: rei.code, director: director.email });
+}
+
+main()
+  .catch((error) => {
+    console.error('Erro no seed:', error);
+    process.exit(1);
+  })
+  .finally(async () => {
+    await prisma.$disconnect();
+  });

@@ -1,0 +1,675 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ============================================================================
+// CORE (PARTILHADO)
+// ============================================================================
+
+enum OrganizationCode {
+  WAMIR
+  REI_SEGURANCA
+}
+
+enum AuditAction {
+  CREATE
+  UPDATE
+  DELETE
+}
+
+enum AlertType {
+  CONTRACT_EXPIRY
+  BI_EXPIRY
+  TUITION_OVERDUE
+  DOC_EXPIRY
+}
+
+model Organization {
+  id        String           @id @default(uuid())
+  code      OrganizationCode @unique
+  name      String
+  nuit      String?
+  logoUrl   String?          @map("logo_url")
+  createdAt DateTime         @default(now()) @map("created_at")
+
+  userRoles               UserOrganizationRole[]
+  auditLogs               AuditLog[]
+  alerts                  Alert[]
+  wamirClasses            WamirClass[]
+  wamirStudents           WamirStudent[]
+  wamirTuitions           WamirTuition[]
+  wamirCashRegisters      WamirCashRegister[]
+  wamirTransactions       WamirTransaction[]
+  reiBranches             ReiBranch[]
+  reiEmployees            ReiEmployee[]
+  reiClients              ReiClient[]
+  reiContracts            ReiContract[]
+  reiSecurityPosts        ReiSecurityPost[]
+  reiSchedulesAttendance  ReiScheduleAttendance[]
+  reiSupervisionVisits    ReiSupervisionVisit[]
+  reiInvoicesFinance      ReiInvoiceFinance[]
+  reiPayrolls             ReiPayroll[]
+  reiTenders              ReiTender[]
+  reiAssets               ReiAsset[]
+  reiIncidents            ReiIncident[]
+  reiTrainings            ReiTraining[]
+  reiCompanyDocuments     ReiCompanyDocument[]
+
+  @@map("organizations")
+}
+
+model User {
+  id               String   @id @default(uuid())
+  name             String
+  email            String   @unique
+  passwordHash     String   @map("password_hash")
+  twoFactorSecret  String?  @map("two_factor_secret")
+  twoFactorEnabled Boolean  @default(false) @map("two_factor_enabled")
+  isHoldingAdmin   Boolean  @default(false) @map("is_holding_admin")
+  active           Boolean  @default(true)
+  createdAt        DateTime @default(now()) @map("created_at")
+
+  organizationRoles UserOrganizationRole[]
+  auditLogs         AuditLog[]
+
+  @@map("users")
+}
+
+model UserOrganizationRole {
+  id             String  @id @default(uuid())
+  userId         String  @map("user_id")
+  organizationId String  @map("organization_id")
+  roleCode       String  @map("role_code")
+  branchId       String? @map("branch_id")
+
+  user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, organizationId, roleCode])
+  @@index([organizationId])
+  @@map("user_organization_roles")
+}
+
+model AuditLog {
+  id             String      @id @default(uuid())
+  organizationId String      @map("organization_id")
+  userId         String      @map("user_id")
+  entityName     String      @map("entity_name")
+  entityId       String      @map("entity_id")
+  action         AuditAction
+  oldValues      Json?       @map("old_values")
+  newValues      Json?       @map("new_values")
+  ipAddress      String?     @map("ip_address")
+  createdAt      DateTime    @default(now()) @map("created_at")
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId, createdAt])
+  @@index([entityName, entityId])
+  @@map("audit_logs")
+}
+
+model Alert {
+  id             String    @id @default(uuid())
+  organizationId String    @map("organization_id")
+  type           AlertType
+  referenceId    String    @map("reference_id")
+  message        String
+  dueDate        DateTime  @map("due_date")
+  isResolved     Boolean   @default(false) @map("is_resolved")
+  createdAt      DateTime  @default(now()) @map("created_at")
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId, isResolved])
+  @@map("alerts")
+}
+
+// ============================================================================
+// MÓDULO 1: WAMIR INTERNATIONAL SCHOOL
+// ============================================================================
+
+enum WamirDocumentType {
+  BI
+  CEDULA
+}
+
+enum WamirStudentStatus {
+  ACTIVE
+  INACTIVE
+  SUSPENDED
+}
+
+enum WamirTuitionStatus {
+  PAID
+  PENDING
+  OVERDUE
+  EXEMPT
+}
+
+enum WamirCashRegisterStatus {
+  OPEN
+  CLOSED
+}
+
+enum WamirTransactionType {
+  INCOME
+  EXPENSE
+}
+
+enum WamirTransactionCategory {
+  INSCRICAO
+  PROPINA
+  MATERIAL
+  OUTROS
+}
+
+model WamirClass {
+  id                String   @id @default(uuid())
+  organizationId    String   @map("organization_id")
+  name              String
+  academicYear      Int      @map("academic_year")
+  monthlyTuitionFee Decimal  @map("monthly_tuition_fee") @db.Decimal(15, 2)
+  createdAt         DateTime @default(now()) @map("created_at")
+
+  organization Organization   @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  students     WamirStudent[]
+
+  @@index([organizationId])
+  @@map("wamir_classes")
+}
+
+model WamirStudent {
+  id                String             @id @default(uuid())
+  organizationId    String             @map("organization_id")
+  studentCode       String             @map("student_code")
+  fullName          String             @map("full_name")
+  birthDate         DateTime           @map("birth_date")
+  idDocumentType    WamirDocumentType  @map("id_document_type")
+  idDocumentNumber  String             @map("id_document_number")
+  idDocumentUrl     String             @map("id_document_url")
+  photoUrl          String             @map("photo_url")
+  guardianName      String             @map("guardian_name")
+  guardianPhone     String             @map("guardian_phone")
+  guardianEmail     String?            @map("guardian_email")
+  classId           String             @map("class_id")
+  enrollmentFeePaid Boolean            @default(false) @map("enrollment_fee_paid")
+  status            WamirStudentStatus @default(ACTIVE)
+  createdAt         DateTime           @default(now()) @map("created_at")
+
+  organization Organization       @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  schoolClass  WamirClass         @relation(fields: [classId], references: [id])
+  tuitions     WamirTuition[]
+  transactions WamirTransaction[]
+
+  @@unique([organizationId, studentCode])
+  @@index([organizationId])
+  @@map("wamir_students")
+}
+
+model WamirTuition {
+  id             String             @id @default(uuid())
+  organizationId String             @map("organization_id")
+  studentId      String             @map("student_id")
+  referenceMonth String             @map("reference_month")
+  amount         Decimal            @db.Decimal(15, 2)
+  dueDate        DateTime           @map("due_date")
+  paidDate       DateTime?          @map("paid_date")
+  status         WamirTuitionStatus @default(PENDING)
+  invoiceId      String?            @map("invoice_id")
+  createdAt      DateTime           @default(now()) @map("created_at")
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  student      WamirStudent @relation(fields: [studentId], references: [id], onDelete: Cascade)
+
+  @@unique([organizationId, studentId, referenceMonth])
+  @@index([organizationId, status])
+  @@map("wamir_tuitions")
+}
+
+model WamirCashRegister {
+  id             String                  @id @default(uuid())
+  organizationId String                  @map("organization_id")
+  openedBy       String                  @map("opened_by")
+  closedBy       String?                 @map("closed_by")
+  openedAt       DateTime                @default(now()) @map("opened_at")
+  closedAt       DateTime?               @map("closed_at")
+  openingBalance Decimal                 @map("opening_balance") @db.Decimal(15, 2)
+  closingBalance Decimal?                @map("closing_balance") @db.Decimal(15, 2)
+  status         WamirCashRegisterStatus @default(OPEN)
+
+  organization Organization       @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  transactions WamirTransaction[]
+
+  @@index([organizationId, status])
+  @@map("wamir_cash_registers")
+}
+
+model WamirTransaction {
+  id             String                   @id @default(uuid())
+  organizationId String                   @map("organization_id")
+  cashRegisterId String                   @map("cash_register_id")
+  studentId      String?                  @map("student_id")
+  type           WamirTransactionType
+  category       WamirTransactionCategory
+  amount         Decimal                  @db.Decimal(15, 2)
+  paymentMethod  String                   @map("payment_method")
+  description    String
+  receiptNumber  String                   @map("receipt_number")
+  pdfUrl         String?                  @map("pdf_url")
+  createdAt      DateTime                 @default(now()) @map("created_at")
+
+  organization Organization      @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  cashRegister WamirCashRegister @relation(fields: [cashRegisterId], references: [id])
+  student      WamirStudent?     @relation(fields: [studentId], references: [id])
+
+  @@unique([organizationId, receiptNumber])
+  @@index([organizationId, createdAt])
+  @@map("wamir_transactions")
+}
+
+// ============================================================================
+// MÓDULO 2: REI SEGURANÇA
+// ============================================================================
+
+enum ReiEmployeeRoleHierarchy {
+  VIGILANTE
+  CHEFE_POSTO
+  SUPERVISOR
+  ADMIN
+  DIRECCAO
+}
+
+enum ReiEmployeeStatus {
+  ACTIVO
+  FERIAS
+  SUSPENSO
+  INACTIVO
+}
+
+enum ReiSecurityType {
+  ARMADA
+  NAO_ARMADA
+  MISTA
+}
+
+enum ReiContractStatus {
+  ACTIVO
+  EM_RENOVACAO
+  ENCERRADO
+}
+
+enum ReiPostOperationalStatus {
+  ACTIVO
+  INACTIVO
+  SUSPENSO
+}
+
+enum ReiShift {
+  DIURNO
+  NOCTURNO
+}
+
+enum ReiAttendanceStatus {
+  PRESENT
+  ABSENT
+  SUBSTITUTED
+}
+
+enum ReiFinanceType {
+  REVENUE
+  EXPENSE
+}
+
+enum ReiFinanceStatus {
+  PAID
+  PENDING
+  OVERDUE
+}
+
+enum ReiPayrollStatus {
+  PROCESSED
+  PENDING
+  PAID
+}
+
+enum ReiTenderPlatform {
+  UFSA
+  FORA_UFSA
+}
+
+enum ReiTenderStatus {
+  EM_PREPARACAO
+  SUBMETIDO
+  EM_AVALIACAO
+  GANHO
+  PERDIDO
+}
+
+enum ReiAssetCategory {
+  VIATURA
+  UNIFORME
+  EQUIPAMENTO
+}
+
+enum ReiAssetCondition {
+  BOM
+  RAZOAVEL
+  DANIFICADO
+  MANUTENCAO
+}
+
+enum ReiIncidentSeverity {
+  BAIXA
+  MEDIA
+  ALTA
+  CRITICA
+}
+
+model ReiBranch {
+  id             String   @id @default(uuid())
+  organizationId String   @map("organization_id")
+  name           String
+  province       String
+  address        String
+  phone          String
+  createdAt      DateTime @default(now()) @map("created_at")
+
+  organization  Organization        @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  employees     ReiEmployee[]
+  securityPosts ReiSecurityPost[]
+  assets        ReiAsset[]
+  invoices      ReiInvoiceFinance[]
+
+  @@index([organizationId])
+  @@map("rei_branches")
+}
+
+model ReiEmployee {
+  id             String                   @id @default(uuid())
+  organizationId String                   @map("organization_id")
+  employeeCode   String                   @unique @map("employee_code")
+  fullName       String                   @map("full_name")
+  photoUrl       String?                  @map("photo_url")
+  biNumber       String                   @map("bi_number")
+  biExpiryDate   DateTime                 @map("bi_expiry_date")
+  nuit           String?
+  phone          String
+  address        String
+  roleHierarchy  ReiEmployeeRoleHierarchy @map("role_hierarchy")
+  baseSalary     Decimal                  @map("base_salary") @db.Decimal(15, 2)
+  branchId       String                   @map("branch_id")
+  contractStart  DateTime                 @map("contract_start")
+  contractEnd    DateTime?                @map("contract_end")
+  contractDocUrl String?                  @map("contract_doc_url")
+  status         ReiEmployeeStatus        @default(ACTIVO)
+  createdAt      DateTime                 @default(now()) @map("created_at")
+
+  organization      Organization            @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  branch            ReiBranch               @relation(fields: [branchId], references: [id])
+  supervisedPosts   ReiSecurityPost[]       @relation("PostSupervisor")
+  attendances       ReiScheduleAttendance[] @relation("AttendanceEmployee")
+  substitutions     ReiScheduleAttendance[] @relation("AttendanceSubstitute")
+  supervisionVisits ReiSupervisionVisit[]
+  payrolls          ReiPayroll[]
+  assignedAssets    ReiAsset[]
+  trainings         ReiTraining[]
+
+  @@index([organizationId, status])
+  @@index([organizationId, branchId])
+  @@map("rei_employees")
+}
+
+model ReiClient {
+  id             String   @id @default(uuid())
+  organizationId String   @map("organization_id")
+  name           String
+  nuit           String
+  contactPerson  String   @map("contact_person")
+  phone          String
+  email          String?
+  address        String
+  createdAt      DateTime @default(now()) @map("created_at")
+
+  organization Organization  @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  contracts    ReiContract[]
+
+  @@index([organizationId])
+  @@map("rei_clients")
+}
+
+model ReiContract {
+  id             String            @id @default(uuid())
+  organizationId String            @map("organization_id")
+  clientId       String            @map("client_id")
+  referenceCode  String            @map("reference_code")
+  monthlyValue   Decimal           @map("monthly_value") @db.Decimal(15, 2)
+  globalValue    Decimal           @map("global_value") @db.Decimal(15, 2)
+  postsCount     Int               @map("posts_count")
+  guardsCount    Int               @map("guards_count")
+  securityType   ReiSecurityType   @map("security_type")
+  startDate      DateTime          @map("start_date")
+  endDate        DateTime          @map("end_date")
+  status         ReiContractStatus @default(ACTIVO)
+  createdAt      DateTime          @default(now()) @map("created_at")
+
+  organization  Organization        @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  client        ReiClient           @relation(fields: [clientId], references: [id])
+  securityPosts ReiSecurityPost[]
+  invoices      ReiInvoiceFinance[]
+
+  @@unique([organizationId, referenceCode])
+  @@index([organizationId, status])
+  @@map("rei_contracts")
+}
+
+model ReiSecurityPost {
+  id                String                   @id @default(uuid())
+  organizationId    String                   @map("organization_id")
+  contractId        String                   @map("contract_id")
+  branchId          String                   @map("branch_id")
+  name              String
+  locationAddress   String                   @map("location_address")
+  province          String
+  district          String
+  requiredGuards    Int                      @map("required_guards")
+  shiftsConfig      Json                     @map("shifts_config")
+  isArmed           Boolean                  @default(false) @map("is_armed")
+  supervisorId      String?                  @map("supervisor_id")
+  operationalStatus ReiPostOperationalStatus @default(ACTIVO) @map("operational_status")
+  createdAt         DateTime                 @default(now()) @map("created_at")
+
+  organization      Organization            @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  contract          ReiContract             @relation(fields: [contractId], references: [id])
+  branch            ReiBranch               @relation(fields: [branchId], references: [id])
+  supervisor        ReiEmployee?            @relation("PostSupervisor", fields: [supervisorId], references: [id])
+  attendances       ReiScheduleAttendance[]
+  supervisionVisits ReiSupervisionVisit[]
+  assignedAssets    ReiAsset[]
+  incidents         ReiIncident[]
+
+  @@index([organizationId, operationalStatus])
+  @@index([organizationId, contractId])
+  @@map("rei_security_posts")
+}
+
+model ReiScheduleAttendance {
+  id                   String              @id @default(uuid())
+  organizationId       String              @map("organization_id")
+  postId               String              @map("post_id")
+  employeeId           String              @map("employee_id")
+  date                 DateTime
+  shift                ReiShift
+  status               ReiAttendanceStatus
+  substituteEmployeeId String?             @map("substitute_employee_id")
+  createdAt            DateTime            @default(now()) @map("created_at")
+
+  organization Organization    @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  post         ReiSecurityPost @relation(fields: [postId], references: [id], onDelete: Cascade)
+  employee     ReiEmployee     @relation("AttendanceEmployee", fields: [employeeId], references: [id])
+  substitute   ReiEmployee?    @relation("AttendanceSubstitute", fields: [substituteEmployeeId], references: [id])
+
+  @@index([organizationId, date])
+  @@index([organizationId, postId])
+  @@map("rei_schedules_attendance")
+}
+
+model ReiSupervisionVisit {
+  id             String   @id @default(uuid())
+  organizationId String   @map("organization_id")
+  postId         String   @map("post_id")
+  supervisorId   String   @map("supervisor_id")
+  visitDate      DateTime @map("visit_date")
+  notes          String
+  photosUrls     Json     @map("photos_urls")
+  createdAt      DateTime @default(now()) @map("created_at")
+
+  organization Organization    @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  post         ReiSecurityPost @relation(fields: [postId], references: [id])
+  supervisor   ReiEmployee     @relation(fields: [supervisorId], references: [id])
+
+  @@index([organizationId, visitDate])
+  @@map("rei_supervision_visits")
+}
+
+model ReiInvoiceFinance {
+  id             String           @id @default(uuid())
+  organizationId String           @map("organization_id")
+  contractId     String?          @map("contract_id")
+  branchId       String?          @map("branch_id")
+  type           ReiFinanceType
+  category       String
+  description    String?
+  amount         Decimal          @db.Decimal(15, 2)
+  vatAmount      Decimal          @default(0) @map("vat_amount") @db.Decimal(15, 2)
+  dueDate        DateTime         @map("due_date")
+  paidDate       DateTime?        @map("paid_date")
+  status         ReiFinanceStatus @default(PENDING)
+  invoiceNumber  String           @map("invoice_number")
+  pdfUrl         String?          @map("pdf_url")
+  createdAt      DateTime         @default(now()) @map("created_at")
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  contract     ReiContract? @relation(fields: [contractId], references: [id])
+  branch       ReiBranch?   @relation(fields: [branchId], references: [id])
+
+  @@unique([organizationId, invoiceNumber])
+  @@index([organizationId, type, status])
+  @@map("rei_invoices_finance")
+}
+
+model ReiPayroll {
+  id             String           @id @default(uuid())
+  organizationId String           @map("organization_id")
+  employeeId     String           @map("employee_id")
+  referenceMonth String           @map("reference_month")
+  baseSalary     Decimal          @map("base_salary") @db.Decimal(15, 2)
+  deductions     Decimal          @default(0) @db.Decimal(15, 2)
+  bonuses        Decimal          @default(0) @db.Decimal(15, 2)
+  netSalary      Decimal          @map("net_salary") @db.Decimal(15, 2)
+  status         ReiPayrollStatus @default(PENDING)
+  paidAt         DateTime?        @map("paid_at")
+  createdAt      DateTime         @default(now()) @map("created_at")
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  employee     ReiEmployee  @relation(fields: [employeeId], references: [id])
+
+  @@unique([organizationId, employeeId, referenceMonth])
+  @@index([organizationId, referenceMonth])
+  @@map("rei_payrolls")
+}
+
+model ReiTender {
+  id                 String            @id @default(uuid())
+  organizationId     String            @map("organization_id")
+  title              String
+  entityName         String            @map("entity_name")
+  platform           ReiTenderPlatform
+  submissionDeadline DateTime          @map("submission_deadline")
+  estimatedValue     Decimal           @map("estimated_value") @db.Decimal(15, 2)
+  status             ReiTenderStatus   @default(EM_PREPARACAO)
+  createdAt          DateTime          @default(now()) @map("created_at")
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId, status])
+  @@map("rei_tenders")
+}
+
+model ReiAsset {
+  id                 String            @id @default(uuid())
+  organizationId     String            @map("organization_id")
+  category           ReiAssetCategory
+  code               String
+  description        String
+  assignedEmployeeId String?           @map("assigned_employee_id")
+  assignedPostId     String?           @map("assigned_post_id")
+  branchId           String            @map("branch_id")
+  condition          ReiAssetCondition @default(BOM)
+  createdAt          DateTime          @default(now()) @map("created_at")
+
+  organization     Organization     @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  assignedEmployee ReiEmployee?     @relation(fields: [assignedEmployeeId], references: [id])
+  assignedPost     ReiSecurityPost? @relation(fields: [assignedPostId], references: [id])
+  branch           ReiBranch        @relation(fields: [branchId], references: [id])
+
+  @@unique([organizationId, code])
+  @@index([organizationId, category])
+  @@map("rei_assets")
+}
+
+model ReiIncident {
+  id                String              @id @default(uuid())
+  organizationId    String              @map("organization_id")
+  postId            String              @map("post_id")
+  occurredAt        DateTime            @map("occurred_at")
+  description       String
+  severity          ReiIncidentSeverity
+  correctiveActions String              @map("corrective_actions")
+  reportedBy        String              @map("reported_by")
+  createdAt         DateTime            @default(now()) @map("created_at")
+
+  organization Organization    @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  post         ReiSecurityPost @relation(fields: [postId], references: [id])
+
+  @@index([organizationId, occurredAt])
+  @@map("rei_incidents")
+}
+
+model ReiTraining {
+  id             String   @id @default(uuid())
+  organizationId String   @map("organization_id")
+  employeeId     String   @map("employee_id")
+  courseName     String   @map("course_name")
+  completionDate DateTime @map("completion_date")
+  grade          String?
+  certificateUrl String?  @map("certificate_url")
+  createdAt      DateTime @default(now()) @map("created_at")
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  employee     ReiEmployee  @relation(fields: [employeeId], references: [id])
+
+  @@index([organizationId, employeeId])
+  @@map("rei_trainings")
+}
+
+model ReiCompanyDocument {
+  id             String    @id @default(uuid())
+  organizationId String    @map("organization_id")
+  title          String
+  category       String
+  fileUrl        String    @map("file_url")
+  expiryDate     DateTime? @map("expiry_date")
+  createdAt      DateTime  @default(now()) @map("created_at")
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId, expiryDate])
+  @@map("rei_company_documents")
+}
