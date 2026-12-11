@@ -32,10 +32,14 @@ export class StorageService {
   constructor(private readonly configService: ConfigService) {
     const configuredDriver = this.configService.get<string>('STORAGE_DRIVER') ?? 'local';
     this.driver = configuredDriver === 's3' ? 's3' : 'local';
+    const defaultLocalDir = process.env.VERCEL ? '/tmp/uploads' : './uploads';
     this.localDir = path.resolve(
-      this.configService.get<string>('LOCAL_UPLOAD_DIR') ?? './uploads',
+      this.configService.get<string>('LOCAL_UPLOAD_DIR') ?? defaultLocalDir,
     );
-    this.s3Bucket = this.configService.get<string>('S3_BUCKET') ?? '';
+    this.s3Bucket =
+      this.configService.get<string>('S3_BUCKET') ??
+      this.configService.get<string>('S3_BUCKET_NAME') ??
+      '';
 
     if (this.driver === 's3') {
       this.s3Client = new S3Client({
