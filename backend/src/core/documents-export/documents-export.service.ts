@@ -1,7 +1,8 @@
-import { Injectable, ServiceUnavailableException } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import * as ExcelJS from 'exceljs';
 import * as fs from 'node:fs';
 import * as puppeteer from 'puppeteer';
+import { renderCorporateFallbackPdf } from './pdf-fallback';
 
 export interface ExcelColumnDef {
   header: string;
@@ -11,31 +12,38 @@ export interface ExcelColumnDef {
 
 @Injectable()
 export class DocumentsExportService {
+  private readonly logger = new Logger(DocumentsExportService.name);
+
   async generatePdfFromHtml(html: string): Promise<Buffer> {
     const executablePath = this.resolveBrowserExecutablePath();
     if (!executablePath) {
-      throw new ServiceUnavailableException(
-        'Navegador Chromium/Edge não encontrado para geração de PDF. Defina PUPPETEER_EXECUTABLE_PATH.',
-      );
+      return renderCorporateFallbackPdf(html);
     }
 
-    const browser = await puppeteer.launch({
-      executablePath,
-      headless: true,
-      args: ['--no-sandbox', '--disable-setuid-sandbox'],
-    });
-
     try {
-      const page = await browser.newPage();
-      await page.setContent(html, { waitUntil: 'networkidle0' });
-      const pdfBytes = await page.pdf({
-        format: 'A4',
-        printBackground: true,
-        margin: { top: '16mm', right: '14mm', bottom: '16mm', left: '14mm' },
+      const browser = await puppeteer.launch({
+        executablePath,
+        headless: true,
+        args: ['--no-sandbox', '--disable-setuid-sandbox'],
       });
-      return Buffer.from(pdfBytes);
-    } finally {
-      await browser.close();
+
+      try {
+        const page = await browser.newPage();
+        await page.setContent(html, { waitUntil: 'networkidle0' });
+        const pdfBytes = await page.pdf({
+          format: 'A4',
+          printBackground: true,
+          margin: { top: '16mm', right: '14mm', bottom: '16mm', left: '14mm' },
+        });
+        return Buffer.from(pdfBytes);
+      } finally {
+        await browser.close();
+      }
+    } catch (error) {
+      this.logger.warn(
+        `Puppeteer indisponível (${error instanceof Error ? error.message : String(error)}). A usar gerador PDF nativo.`,
+      );
+      return renderCorporateFallbackPdf(html);
     }
   }
 

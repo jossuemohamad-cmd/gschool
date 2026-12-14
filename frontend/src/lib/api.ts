@@ -134,7 +134,16 @@ export async function downloadAuthenticatedFile(
     link.click();
     link.remove();
   } else {
-    window.open(objectUrl, '_blank', 'noopener,noreferrer');
+    const opened = window.open(objectUrl, '_blank', 'noopener,noreferrer');
+    if (!opened) {
+      const fallbackName = blob.type.includes('pdf') ? 'documento.pdf' : 'ficheiro';
+      const link = document.createElement('a');
+      link.href = objectUrl;
+      link.download = fallbackName;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+    }
   }
 
   setTimeout(() => URL.revokeObjectURL(objectUrl), 60_000);
