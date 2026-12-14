@@ -1,5 +1,6 @@
 import { OrganizationCode, Prisma, PrismaClient } from '@prisma/client';
 import * as bcrypt from 'bcryptjs';
+import { seedDemoData } from './seed-demo';
 
 const prisma = new PrismaClient();
 
@@ -181,6 +182,8 @@ async function main(): Promise<void> {
       });
     }
   }
+
+  await seedDemoData(prisma);
 
   console.log('Seed concluído:', { wamir: wamir.code, rei: rei.code, director: director.email });
 }
