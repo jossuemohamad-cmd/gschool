@@ -6,21 +6,23 @@ const prisma = new PrismaClient();
 async function main(): Promise<void> {
   const wamir = await prisma.organization.upsert({
     where: { code: OrganizationCode.WAMIR },
-    update: {},
+    update: { logoUrl: '/logos/wamir-school.png' },
     create: {
       code: OrganizationCode.WAMIR,
       name: 'Wamir International School',
       nuit: '400100201',
+      logoUrl: '/logos/wamir-school.png',
     },
   });
 
   const rei = await prisma.organization.upsert({
     where: { code: OrganizationCode.REI_SEGURANCA },
-    update: {},
+    update: { logoUrl: '/logos/rei-seguranca.png' },
     create: {
       code: OrganizationCode.REI_SEGURANCA,
       name: 'Rei Segurança',
       nuit: '400100202',
+      logoUrl: '/logos/rei-seguranca.png',
     },
   });
 

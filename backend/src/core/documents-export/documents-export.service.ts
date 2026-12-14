@@ -72,16 +72,19 @@ export class DocumentsExportService {
   wrapCorporateHtml(institutionName: string, title: string, bodyHtml: string): string {
     const today = new Date();
     const dateStr = `${String(today.getDate()).padStart(2, '0')}/${String(today.getMonth() + 1).padStart(2, '0')}/${today.getFullYear()}`;
+    const isWamir = institutionName.toLowerCase().includes('wamir');
+    const primaryColor = isWamir ? '#1A2942' : '#1580C7';
+    const accentColor = isWamir ? '#B59449' : '#0B5E7D';
     return `<!doctype html>
 <html lang="pt-MZ">
 <head>
   <meta charset="utf-8" />
   <style>
     body { font-family: Arial, sans-serif; color: #1e293b; font-size: 12px; margin: 0; }
-    .header { border-bottom: 2px solid #0f172a; padding-bottom: 10px; margin-bottom: 18px; display: flex; justify-content: space-between; align-items: flex-end; }
-    .brand { font-size: 16px; font-weight: bold; color: #0f172a; }
+    .header { border-bottom: 3px solid ${primaryColor}; padding-bottom: 10px; margin-bottom: 18px; display: flex; justify-content: space-between; align-items: flex-end; }
+    .brand { font-size: 16px; font-weight: bold; color: ${primaryColor}; }
     .subtitle { font-size: 11px; color: #64748b; margin-top: 2px; }
-    .title { font-size: 14px; font-weight: bold; color: #1e3a8a; margin: 12px 0; }
+    .title { font-size: 14px; font-weight: bold; color: ${accentColor}; margin: 12px 0; }
     table { width: 100%; border-collapse: collapse; margin-top: 10px; }
     th { background: #f1f5f9; color: #334155; text-align: left; font-size: 11px; padding: 8px; border-bottom: 1px solid #cbd5e1; }
     td { padding: 7px 8px; border-bottom: 1px solid #e2e8f0; font-size: 11px; }

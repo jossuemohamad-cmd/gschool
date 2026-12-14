@@ -34,25 +34,6 @@ interface AppShellProps {
   children: ReactNode;
 }
 
-function HoldingBrandSvg(): JSX.Element {
-  return (
-    <svg
-      viewBox="0 0 24 24"
-      fill="none"
-      className="w-5 h-5 text-white shrink-0"
-      aria-hidden="true"
-    >
-      <path
-        d="M3 20h18M5 20V8l7-4 7 4v12M9 20v-6h6v6M9 10h.01M15 10h.01"
-        stroke="currentColor"
-        strokeWidth="1.75"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-    </svg>
-  );
-}
-
 export function AppShell({
   user,
   navItems,
@@ -78,29 +59,30 @@ export function AppShell({
     return acc;
   }, {});
 
+  const isWamir = user.activeOrganization.code === 'WAMIR';
+  const orgLogoSrc = isWamir ? '/logos/wamir-school.png' : '/logos/rei-seguranca.png';
+
   const renderSidebarContent = (isMobileDrawer = false): JSX.Element => {
     const isCollapsed = !isMobileDrawer && collapsed;
 
     return (
       <div className="flex flex-col h-full bg-white text-slate-800">
-        <div className={`border-b border-slate-200 ${isCollapsed ? 'py-3 px-1.5' : 'p-4'}`}>
+        <div
+          className={`border-b border-slate-200 border-t-4 ${
+            isWamir ? 'border-t-[#1A2942]' : 'border-t-[#1580C7]'
+          } ${isCollapsed ? 'py-3 px-1.5' : 'p-4'}`}
+        >
           <div
             className={`flex items-center ${
               isCollapsed ? 'justify-center' : 'justify-between'
             }`}
           >
             <div className="flex items-center gap-2.5 min-w-0">
-              <div className="w-8 h-8 rounded-md bg-blue-900 flex items-center justify-center shrink-0">
-                <HoldingBrandSvg />
-              </div>
-              {!isCollapsed ? (
-                <div className="min-w-0">
-                  <p className="text-sm font-semibold tracking-tight text-slate-900 leading-none truncate">
-                    Grupo Holding
-                  </p>
-                  <p className="text-xs text-slate-500 mt-0.5 truncate">Gestão Integrada</p>
-                </div>
-              ) : null}
+              <img
+                src={orgLogoSrc}
+                alt={user.activeOrganization.name}
+                className={`${isCollapsed ? 'h-9 w-9' : 'h-11 w-auto max-w-[140px]'} object-contain shrink-0`}
+              />
             </div>
 
             {isMobileDrawer ? (
@@ -138,11 +120,17 @@ export function AppShell({
           ) : null}
 
           {!isCollapsed ? (
-            <div className="mt-4 flex items-center gap-2 px-3 py-2 rounded-md bg-slate-50 border border-slate-200 text-xs font-medium text-slate-800">
-              {user.activeOrganization.code === 'WAMIR' ? (
-                <GraduationCap className="w-4 h-4 text-blue-900 shrink-0" strokeWidth={1.75} />
+            <div
+              className={`mt-3 flex items-center gap-2 px-3 py-2 rounded-md border text-xs font-medium ${
+                isWamir
+                  ? 'bg-[#1A2942]/5 border-[#B59449]/40 text-[#1A2942]'
+                  : 'bg-[#1580C7]/5 border-[#1580C7]/30 text-[#0B5E7D]'
+              }`}
+            >
+              {isWamir ? (
+                <GraduationCap className="w-4 h-4 text-[#B59449] shrink-0" strokeWidth={1.75} />
               ) : (
-                <Shield className="w-4 h-4 text-blue-900 shrink-0" strokeWidth={1.75} />
+                <Shield className="w-4 h-4 text-[#1580C7] shrink-0" strokeWidth={1.75} />
               )}
               <span className="truncate">{user.activeOrganization.name}</span>
             </div>
@@ -173,7 +161,9 @@ export function AppShell({
                           isCollapsed ? 'justify-center px-2' : 'gap-3 px-3'
                         } py-2 rounded-md text-sm font-medium transition-colors ${
                           isActive
-                            ? 'bg-blue-50 text-blue-900 font-semibold'
+                            ? isWamir
+                              ? 'bg-[#1A2942]/10 text-[#1A2942] font-semibold border-l-2 border-[#B59449]'
+                              : 'bg-[#1580C7]/10 text-[#0B5E7D] font-semibold border-l-2 border-[#1580C7]'
                             : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
                         }`}
                       >
