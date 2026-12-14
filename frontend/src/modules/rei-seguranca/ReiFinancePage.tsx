@@ -90,7 +90,7 @@ export function ReiFinancePage(): JSX.Element {
   });
 
   const columns: Array<ColumnDef<ReiInvoiceItem>> = [
-    { key: 'num', header: 'Documento', render: (i) => <span className="font-medium">{i.invoiceNumber}</span> },
+    { key: 'num', header: 'Documento', render: (i) => <span className="font-medium whitespace-nowrap">{i.invoiceNumber}</span> },
     {
       key: 'type',
       header: 'Tipo',

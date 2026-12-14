@@ -198,7 +198,7 @@ export function ReiHrPage(): JSX.Element {
   });
 
   const columns: Array<ColumnDef<ReiEmployeeItem>> = [
-    { key: 'code', header: 'Código', render: (e) => <span className="font-medium">{e.employeeCode}</span> },
+    { key: 'code', header: 'Código', render: (e) => <span className="font-medium whitespace-nowrap">{e.employeeCode}</span> },
     { key: 'name', header: 'Nome Completo', render: (e) => e.fullName },
     { key: 'role', header: 'Função', render: (e) => e.roleHierarchy },
     { key: 'branch', header: 'Delegação', render: (e) => e.branch.province },

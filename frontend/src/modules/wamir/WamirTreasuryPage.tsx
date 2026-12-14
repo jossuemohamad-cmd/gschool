@@ -119,7 +119,7 @@ export function WamirTreasuryPage(): JSX.Element {
   }
 
   const columns: Array<ColumnDef<WamirTransactionItem>> = [
-    { key: 'receipt', header: 'Recibo', render: (t) => <span className="font-medium">{t.receiptNumber}</span> },
+    { key: 'receipt', header: 'Recibo', render: (t) => <span className="font-medium whitespace-nowrap">{t.receiptNumber}</span> },
     { key: 'date', header: 'Data', render: (t) => formatDateMZ(t.createdAt) },
     {
       key: 'type',

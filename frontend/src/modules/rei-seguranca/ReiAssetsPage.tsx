@@ -98,7 +98,7 @@ export function ReiAssetsPage(): JSX.Element {
   });
 
   const columns: Array<ColumnDef<AssetItem>> = [
-    { key: 'code', header: 'Código', render: (a) => <span className="font-medium">{a.code}</span> },
+    { key: 'code', header: 'Código', render: (a) => <span className="font-medium whitespace-nowrap">{a.code}</span> },
     { key: 'cat', header: 'Categoria', render: (a) => a.category },
     { key: 'desc', header: 'Descrição', render: (a) => a.description },
     { key: 'branch', header: 'Delegação', render: (a) => a.branch.province },

@@ -147,7 +147,7 @@ export function ReiContractsPage(): JSX.Element {
   });
 
   const columns: Array<ColumnDef<ReiContractItem>> = [
-    { key: 'ref', header: 'Referência', render: (c) => <span className="font-medium">{c.referenceCode}</span> },
+    { key: 'ref', header: 'Referência', render: (c) => <span className="font-medium whitespace-nowrap">{c.referenceCode}</span> },
     { key: 'client', header: 'Cliente', render: (c) => c.client.name },
     { key: 'type', header: 'Modalidade', render: (c) => c.securityType },
     {

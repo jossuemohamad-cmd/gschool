@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Award,
+  BookOpen,
   Briefcase,
   Building2,
   ClipboardCheck,
@@ -37,6 +38,7 @@ import { ReiPayrollPage } from './modules/rei-seguranca/ReiPayrollPage';
 import { ReiSupervisionPage } from './modules/rei-seguranca/ReiSupervisionPage';
 import { ReiTendersPage } from './modules/rei-seguranca/ReiTendersPage';
 import { ReiTrainingArchivePage } from './modules/rei-seguranca/ReiTrainingArchivePage';
+import { WamirCoursesClassesPage } from './modules/wamir/WamirCoursesClassesPage';
 import { WamirDashboardPage } from './modules/wamir/WamirDashboardPage';
 import { WamirStudentsPage } from './modules/wamir/WamirStudentsPage';
 import { WamirTreasuryPage } from './modules/wamir/WamirTreasuryPage';
@@ -99,6 +101,12 @@ function AuthenticatedWorkspace(): JSX.Element {
       label: 'Visão Geral',
       group: 'Wamir International School',
       icon: <LayoutDashboard className="w-4 h-4" strokeWidth={1.75} />,
+    },
+    {
+      id: 'courses',
+      label: 'Cursos & Turmas',
+      group: 'Wamir International School',
+      icon: <BookOpen className="w-4 h-4" strokeWidth={1.75} />,
     },
     {
       id: 'students',
@@ -227,6 +235,7 @@ function AuthenticatedWorkspace(): JSX.Element {
     }
 
     if (activeOrgCode === 'WAMIR') {
+      if (activeItem.id === 'courses') return <WamirCoursesClassesPage />;
       if (activeItem.id === 'students') return <WamirStudentsPage />;
       if (activeItem.id === 'tuition') return <WamirTuitionPage />;
       if (activeItem.id === 'treasury') return <WamirTreasuryPage />;

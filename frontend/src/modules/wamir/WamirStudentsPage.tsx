@@ -213,7 +213,7 @@ export function WamirStudentsPage(): JSX.Element {
   }
 
   const columns: Array<ColumnDef<WamirStudentItem>> = [
-    { key: 'code', header: 'Código', render: (s) => <span className="font-medium">{s.studentCode}</span> },
+    { key: 'code', header: 'Código', render: (s) => <span className="font-medium whitespace-nowrap">{s.studentCode}</span> },
     { key: 'name', header: 'Aluno', render: (s) => s.fullName },
     { key: 'course', header: 'Curso', render: (s) => s.schoolClass.course?.name ?? '—' },
     {

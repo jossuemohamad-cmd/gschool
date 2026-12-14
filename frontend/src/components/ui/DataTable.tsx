@@ -123,9 +123,9 @@ export function DataTable<T>({
                       key={col.key}
                       className={`px-4 py-3 ${
                         col.align === 'right'
-                          ? 'text-right tabular-nums'
+                          ? 'text-right tabular-nums whitespace-nowrap'
                           : col.align === 'center'
-                            ? 'text-center'
+                            ? 'text-center whitespace-nowrap'
                             : 'text-left'
                       }`}
                     >
