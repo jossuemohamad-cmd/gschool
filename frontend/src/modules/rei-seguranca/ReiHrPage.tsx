@@ -1,10 +1,11 @@
 import { useState } from 'react';
 import type { FormEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Eye, Pencil, Plus } from 'lucide-react';
+import { Building2, Eye, FileText, Pencil, Plus } from 'lucide-react';
 import { Badge } from '../../components/ui/Badge';
 import { Button } from '../../components/ui/Button';
 import { DataTable, type ColumnDef } from '../../components/ui/DataTable';
+import { FileUploadPreview } from '../../components/ui/FileUploadPreview';
 import { Input } from '../../components/ui/Input';
 import { Modal } from '../../components/ui/Modal';
 import { ApiError, apiFetch, downloadAuthenticatedFile } from '../../lib/api';
@@ -18,11 +19,14 @@ import type {
 export function ReiHrPage(): JSX.Element {
   const queryClient = useQueryClient();
   const [search, setSearch] = useState('');
+  const [filterBranchId, setFilterBranchId] = useState('');
+  const [filterStatus, setFilterStatus] = useState<ReiEmployeeItem['status'] | ''>('');
   const [empModalOpen, setEmpModalOpen] = useState(false);
   const [viewingEmployee, setViewingEmployee] = useState<{
     id: string;
     employeeCode: string;
     fullName: string;
+    photoUrl: string | null;
     roleHierarchy: string;
     biNumber: string;
     biExpiryDate: string;
@@ -30,16 +34,21 @@ export function ReiHrPage(): JSX.Element {
     phone: string;
     address: string;
     baseSalary: string;
+    contractStart: string;
+    contractEnd: string | null;
+    contractDocUrl: string | null;
     status: string;
     branch: ReiBranchItem;
     trainings: Array<{ id: string; courseName: string; completionDate: string; grade: string | null }>;
     assignedAssets: Array<{ id: string; code: string; description: string; category: string }>;
+    payrolls?: Array<{ id: string; referenceMonth: string; netSalary: string; status: string }>;
   } | null>(null);
   const [editingEmployee, setEditingEmployee] = useState<ReiEmployeeItem | null>(null);
   const [editPhone, setEditPhone] = useState('');
   const [editSalary, setEditSalary] = useState('');
   const [editStatus, setEditStatus] = useState<ReiEmployeeItem['status']>('ACTIVO');
   const [branchModalOpen, setBranchModalOpen] = useState(false);
+  const [editingBranch, setEditingBranch] = useState<ReiBranchItem | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   // Branch form
@@ -62,6 +71,9 @@ export function ReiHrPage(): JSX.Element {
   const [contractStart, setContractStart] = useState(
     new Date().toISOString().slice(0, 10),
   );
+  const [contractEnd, setContractEnd] = useState('');
+  const [photoFile, setPhotoFile] = useState<File | null>(null);
+  const [contractDocFile, setContractDocFile] = useState<File | null>(null);
 
   const { data: branches = [] } = useQuery({
     queryKey: ['rei', 'branches'],
@@ -69,37 +81,77 @@ export function ReiHrPage(): JSX.Element {
   });
 
   const { data: employees = [] } = useQuery({
-    queryKey: ['rei', 'employees', search],
-    queryFn: () =>
-      apiFetch<ReiEmployeeItem[]>(
-        `/rei/hr/employees${search ? `?search=${encodeURIComponent(search)}` : ''}`,
-      ),
+    queryKey: ['rei', 'employees', search, filterBranchId, filterStatus],
+    queryFn: () => {
+      const params = new URLSearchParams();
+      if (search) params.set('search', search);
+      if (filterBranchId) params.set('branchId', filterBranchId);
+      if (filterStatus) params.set('status', filterStatus);
+      const qs = params.toString();
+      return apiFetch<ReiEmployeeItem[]>(`/rei/hr/employees${qs ? `?${qs}` : ''}`);
+    },
   });
 
   const createBranchMutation = useMutation({
     mutationFn: () =>
-      apiFetch('/rei/branches', {
-        method: 'POST',
-        body: JSON.stringify({
-          name: branchName,
-          province: branchProvince,
-          address: branchAddress,
-          phone: branchPhone,
-        }),
-      }),
+      editingBranch
+        ? apiFetch(`/rei/branches/${editingBranch.id}`, {
+            method: 'PATCH',
+            body: JSON.stringify({
+              name: branchName,
+              province: branchProvince,
+              address: branchAddress,
+              phone: branchPhone,
+            }),
+          })
+        : apiFetch('/rei/branches', {
+            method: 'POST',
+            body: JSON.stringify({
+              name: branchName,
+              province: branchProvince,
+              address: branchAddress,
+              phone: branchPhone,
+            }),
+          }),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ['rei', 'branches'] });
-      setBranchModalOpen(false);
+      setEditingBranch(null);
       setBranchName('');
+      setBranchAddress('');
+      setBranchPhone('');
     },
   });
 
   const createEmployeeMutation = useMutation({
-    mutationFn: () =>
-      apiFetch('/rei/hr/employees', {
+    mutationFn: async () => {
+      let photoUrl: string | undefined;
+      let contractDocUrl: string | undefined;
+
+      if (photoFile) {
+        const fd = new FormData();
+        fd.append('file', photoFile);
+        const uploaded = await apiFetch<{ url: string }>('/storage/upload?folder=rh-fotos', {
+          method: 'POST',
+          body: fd,
+        });
+        photoUrl = uploaded.url;
+      }
+
+      if (contractDocFile) {
+        const fd = new FormData();
+        fd.append('file', contractDocFile);
+        const uploaded = await apiFetch<{ url: string }>('/storage/upload?folder=rh-contratos', {
+          method: 'POST',
+          body: fd,
+        });
+        contractDocUrl = uploaded.url;
+      }
+
+      return apiFetch('/rei/hr/employees', {
         method: 'POST',
         body: JSON.stringify({
           fullName,
+          photoUrl,
           biNumber,
           biExpiryDate,
           nuit: nuit || undefined,
@@ -109,13 +161,19 @@ export function ReiHrPage(): JSX.Element {
           baseSalary,
           branchId,
           contractStart,
+          contractEnd: contractEnd || undefined,
+          contractDocUrl,
         }),
-      }),
+      });
+    },
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ['rei'] });
       setEmpModalOpen(false);
       setFullName('');
       setBiNumber('');
+      setContractEnd('');
+      setPhotoFile(null);
+      setContractDocFile(null);
       setErrorMsg(null);
     },
     onError: (err) => {
@@ -218,9 +276,19 @@ export function ReiHrPage(): JSX.Element {
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
-          <Button variant="secondary" onClick={() => setBranchModalOpen(true)}>
-            <Plus className="w-4 h-4" strokeWidth={1.75} />
-            <span>Nova Delegação</span>
+          <Button
+            variant="secondary"
+            onClick={() => {
+              setEditingBranch(null);
+              setBranchName('');
+              setBranchProvince('Maputo');
+              setBranchAddress('');
+              setBranchPhone('');
+              setBranchModalOpen(true);
+            }}
+          >
+            <Building2 className="w-4 h-4" strokeWidth={1.75} />
+            <span>Delegações ({branches.length})</span>
           </Button>
           <Button
             onClick={() => {
@@ -241,6 +309,35 @@ export function ReiHrPage(): JSX.Element {
         searchValue={search}
         onSearchChange={setSearch}
         searchPlaceholder="Pesquisar por código, nome ou BI..."
+        filters={
+          <div className="flex flex-wrap items-center gap-2">
+            <select
+              value={filterBranchId}
+              onChange={(e) => setFilterBranchId(e.target.value)}
+              className="h-10 px-2.5 rounded-md border border-slate-300 bg-white text-sm text-slate-800"
+              aria-label="Filtrar por delegação"
+            >
+              <option value="">Todas Delegações</option>
+              {branches.map((b) => (
+                <option key={b.id} value={b.id}>
+                  {b.province} — {b.name}
+                </option>
+              ))}
+            </select>
+            <select
+              value={filterStatus}
+              onChange={(e) => setFilterStatus(e.target.value as ReiEmployeeItem['status'] | '')}
+              className="h-10 px-2.5 rounded-md border border-slate-300 bg-white text-sm text-slate-800"
+              aria-label="Filtrar por estado"
+            >
+              <option value="">Todos Estados</option>
+              <option value="ACTIVO">Activo</option>
+              <option value="FERIAS">Férias</option>
+              <option value="SUSPENSO">Suspenso</option>
+              <option value="INACTIVO">Inactivo</option>
+            </select>
+          </div>
+        }
         onExportPdf={() => void downloadAuthenticatedFile('/rei/finance/reports/employees?format=pdf')}
         onExportExcel={() =>
           void downloadAuthenticatedFile(
@@ -252,47 +349,98 @@ export function ReiHrPage(): JSX.Element {
 
       <Modal
         open={branchModalOpen}
-        onClose={() => setBranchModalOpen(false)}
-        title="Nova Delegação Provincial"
+        onClose={() => {
+          setBranchModalOpen(false);
+          setEditingBranch(null);
+        }}
+        title={editingBranch ? `Editar Delegação — ${editingBranch.name}` : 'Delegações Provinciais'}
+        maxWidthClass="max-w-2xl"
       >
-        <form onSubmit={handleBranchSubmit} className="space-y-4">
-          <Input
-            label="Nome da Delegação"
-            placeholder="Ex.: Delegação Maputo Sede"
-            value={branchName}
-            onChange={(e) => setBranchName(e.target.value)}
-            required
-          />
-          <Input
-            label="Província"
-            placeholder="Ex.: Maputo"
-            value={branchProvince}
-            onChange={(e) => setBranchProvince(e.target.value)}
-            required
-          />
-          <Input
-            label="Endereço"
-            placeholder="Ex.: Av. 24 de Julho, n.º 120"
-            value={branchAddress}
-            onChange={(e) => setBranchAddress(e.target.value)}
-            required
-          />
-          <Input
-            label="Telefone"
-            placeholder="Ex.: 84 000 0000"
-            value={branchPhone}
-            onChange={(e) => setBranchPhone(e.target.value)}
-            required
-          />
-          <div className="flex justify-end gap-2">
-            <Button variant="secondary" onClick={() => setBranchModalOpen(false)}>
-              Cancelar
-            </Button>
-            <Button type="submit" disabled={createBranchMutation.isPending}>
-              Guardar
-            </Button>
-          </div>
-        </form>
+        <div className="space-y-4">
+          {branches.length > 0 ? (
+            <div className="border border-slate-200 rounded-md divide-y divide-slate-200 max-h-44 overflow-y-auto text-xs">
+              {branches.map((b) => (
+                <div key={b.id} className="px-3 py-2 flex items-center justify-between gap-2">
+                  <div>
+                    <span className="font-semibold text-slate-900">{b.name}</span> ({b.province}) — {b.phone}
+                  </div>
+                  <Button
+                    variant="secondary"
+                    className="h-7 px-2 text-xs"
+                    onClick={() => {
+                      setEditingBranch(b);
+                      setBranchName(b.name);
+                      setBranchProvince(b.province);
+                      setBranchAddress(b.address);
+                      setBranchPhone(b.phone);
+                    }}
+                  >
+                    Editar
+                  </Button>
+                </div>
+              ))}
+            </div>
+          ) : null}
+
+          <form onSubmit={handleBranchSubmit} className="space-y-3 pt-2 border-t border-slate-200">
+            <h4 className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+              {editingBranch ? 'Actualizar Delegação Seleccionada' : 'Nova Delegação Provincial'}
+            </h4>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <Input
+                label="Nome da Delegação"
+                placeholder="Ex.: Delegação Maputo Sede"
+                value={branchName}
+                onChange={(e) => setBranchName(e.target.value)}
+                required
+              />
+              <Input
+                label="Província"
+                placeholder="Ex.: Maputo"
+                value={branchProvince}
+                onChange={(e) => setBranchProvince(e.target.value)}
+                required
+              />
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <Input
+                label="Endereço"
+                placeholder="Ex.: Av. 24 de Julho, n.º 120"
+                value={branchAddress}
+                onChange={(e) => setBranchAddress(e.target.value)}
+                required
+              />
+              <Input
+                label="Telefone"
+                placeholder="Ex.: 84 000 0000"
+                value={branchPhone}
+                onChange={(e) => setBranchPhone(e.target.value)}
+                required
+              />
+            </div>
+            <div className="flex justify-end gap-2">
+              {editingBranch ? (
+                <Button
+                  variant="secondary"
+                  onClick={() => {
+                    setEditingBranch(null);
+                    setBranchName('');
+                    setBranchAddress('');
+                    setBranchPhone('');
+                  }}
+                >
+                  Limpar Edição
+                </Button>
+              ) : null}
+              <Button variant="secondary" onClick={() => setBranchModalOpen(false)}>
+                Fechar
+              </Button>
+              <Button type="submit" disabled={createBranchMutation.isPending}>
+                {editingBranch ? 'Actualizar' : 'Guardar'}
+              </Button>
+            </div>
+          </form>
+        </div>
       </Modal>
 
       <Modal
@@ -392,7 +540,7 @@ export function ReiHrPage(): JSX.Element {
               </select>
             </div>
           </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
             <Input
               label="Endereço"
               placeholder="Ex.: Bairro Central, Maputo"
@@ -407,6 +555,16 @@ export function ReiHrPage(): JSX.Element {
               onChange={(e) => setContractStart(e.target.value)}
               required
             />
+            <Input
+              label="Término de Contrato (Opcional)"
+              type="date"
+              value={contractEnd}
+              onChange={(e) => setContractEnd(e.target.value)}
+            />
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <FileUploadPreview label="Fotografia (Opcional)" value={photoFile} onChange={setPhotoFile} />
+            <FileUploadPreview label="Contrato Digitalizado (Opcional)" value={contractDocFile} onChange={setContractDocFile} />
           </div>
           <div className="flex justify-end gap-2">
             <Button variant="secondary" onClick={() => setEmpModalOpen(false)}>
@@ -469,8 +627,33 @@ export function ReiHrPage(): JSX.Element {
               <div><strong>Função:</strong> {viewingEmployee.roleHierarchy}</div>
               <div><strong>Delegação:</strong> {viewingEmployee.branch.name} ({viewingEmployee.branch.province})</div>
               <div><strong>BI / Validade:</strong> {formatBI(viewingEmployee.biNumber)} ({formatDateMZ(viewingEmployee.biExpiryDate)})</div>
+              <div><strong>NUIT:</strong> {viewingEmployee.nuit ?? '—'}</div>
               <div><strong>Telefone:</strong> {viewingEmployee.phone}</div>
+              <div><strong>Endereço:</strong> {viewingEmployee.address}</div>
               <div><strong>Salário Base:</strong> {formatCurrencyMT(viewingEmployee.baseSalary)}</div>
+              <div><strong>Contrato:</strong> {formatDateMZ(viewingEmployee.contractStart)}{viewingEmployee.contractEnd ? ` até ${formatDateMZ(viewingEmployee.contractEnd)}` : ' (Indeterminado)'}</div>
+              <div className="flex flex-wrap gap-3">
+                {viewingEmployee.photoUrl ? (
+                  <button
+                    type="button"
+                    onClick={() => void downloadAuthenticatedFile(viewingEmployee.photoUrl!)}
+                    className="inline-flex items-center gap-1 text-blue-900 font-medium hover:underline"
+                  >
+                    <FileText className="w-3.5 h-3.5" strokeWidth={1.75} />
+                    <span>Foto</span>
+                  </button>
+                ) : null}
+                {viewingEmployee.contractDocUrl ? (
+                  <button
+                    type="button"
+                    onClick={() => void downloadAuthenticatedFile(viewingEmployee.contractDocUrl!)}
+                    className="inline-flex items-center gap-1 text-blue-900 font-medium hover:underline"
+                  >
+                    <FileText className="w-3.5 h-3.5" strokeWidth={1.75} />
+                    <span>Contrato PDF</span>
+                  </button>
+                ) : null}
+              </div>
             </div>
             <div>
               <h4 className="font-semibold uppercase tracking-wider text-slate-500 mb-1">

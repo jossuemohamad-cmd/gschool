@@ -11,7 +11,9 @@ import { Modal } from '../../components/ui/Modal';
 import { apiFetch, downloadAuthenticatedFile } from '../../lib/api';
 import { formatCurrencyMT, formatDateMZ } from '../../utils/formatters';
 import type {
+  ReiBranchItem,
   ReiContractItem,
+  ReiFinanceStatus,
   ReiFinanceType,
   ReiInvoiceItem,
 } from './rei.types';
@@ -20,16 +22,34 @@ export function ReiFinancePage(): JSX.Element {
   const queryClient = useQueryClient();
   const [modalOpen, setModalOpen] = useState(false);
   const [reportType, setReportType] = useState<'cashflow' | 'debts'>('cashflow');
+  const [filterType, setFilterType] = useState<ReiFinanceType | ''>('');
+  const [filterStatus, setFilterStatus] = useState<ReiFinanceStatus | ''>('');
+  const [filterBranchId, setFilterBranchId] = useState('');
   const [confirmInvoice, setConfirmInvoice] = useState<ReiInvoiceItem | null>(null);
   const [type, setType] = useState<ReiFinanceType>('REVENUE');
   const [category, setCategory] = useState('Mensalidade Segurança');
+  const [description, setDescription] = useState('');
   const [contractId, setContractId] = useState('');
+  const [branchId, setBranchId] = useState('');
   const [amount, setAmount] = useState('');
+  const [vatRatePercent, setVatRatePercent] = useState('16');
   const [dueDate, setDueDate] = useState(new Date().toISOString().slice(0, 10));
 
+  const { data: branches = [] } = useQuery({
+    queryKey: ['rei', 'branches'],
+    queryFn: () => apiFetch<ReiBranchItem[]>('/rei/branches'),
+  });
+
   const { data: invoices = [] } = useQuery({
-    queryKey: ['rei', 'invoices'],
-    queryFn: () => apiFetch<ReiInvoiceItem[]>('/rei/finance/invoices'),
+    queryKey: ['rei', 'invoices', filterType, filterStatus, filterBranchId],
+    queryFn: () => {
+      const params = new URLSearchParams();
+      if (filterType) params.set('type', filterType);
+      if (filterStatus) params.set('status', filterStatus);
+      if (filterBranchId) params.set('branchId', filterBranchId);
+      const qs = params.toString();
+      return apiFetch<ReiInvoiceItem[]>(`/rei/finance/invoices${qs ? `?${qs}` : ''}`);
+    },
   });
 
   const { data: contracts = [] } = useQuery({
@@ -44,8 +64,11 @@ export function ReiFinancePage(): JSX.Element {
         body: JSON.stringify({
           type,
           category,
+          description: description || undefined,
           contractId: contractId || undefined,
+          branchId: branchId || undefined,
           amount,
+          vatRatePercent: type === 'REVENUE' ? vatRatePercent : '0',
           dueDate,
         }),
       }),
@@ -53,6 +76,7 @@ export function ReiFinancePage(): JSX.Element {
       void queryClient.invalidateQueries({ queryKey: ['rei'] });
       setModalOpen(false);
       setAmount('');
+      setDescription('');
     },
   });
 
@@ -103,7 +127,7 @@ export function ReiFinancePage(): JSX.Element {
                 : 'warning'
           }
         >
-          {i.status}
+          {i.status === 'PAID' ? 'Pago' : i.status === 'OVERDUE' ? 'Em Atraso' : 'Pendente'}
         </Badge>
       ),
     },
@@ -149,8 +173,42 @@ export function ReiFinancePage(): JSX.Element {
         data={invoices}
         keyExtractor={(i) => i.id}
         filters={
-          <div className="flex items-center gap-2">
-            <span className="text-xs font-medium text-slate-600">Relatório:</span>
+          <div className="flex flex-wrap items-center gap-2">
+            <select
+              value={filterType}
+              onChange={(e) => setFilterType(e.target.value as ReiFinanceType | '')}
+              className="h-10 px-2.5 rounded-md border border-slate-300 bg-white text-sm text-slate-800"
+              aria-label="Filtrar por tipo"
+            >
+              <option value="">Todos os Tipos</option>
+              <option value="REVENUE">Receitas</option>
+              <option value="EXPENSE">Despesas</option>
+            </select>
+            <select
+              value={filterStatus}
+              onChange={(e) => setFilterStatus(e.target.value as ReiFinanceStatus | '')}
+              className="h-10 px-2.5 rounded-md border border-slate-300 bg-white text-sm text-slate-800"
+              aria-label="Filtrar por estado"
+            >
+              <option value="">Todos Estados</option>
+              <option value="PAID">Pago</option>
+              <option value="PENDING">Pendente</option>
+              <option value="OVERDUE">Em Atraso</option>
+            </select>
+            <select
+              value={filterBranchId}
+              onChange={(e) => setFilterBranchId(e.target.value)}
+              className="h-10 px-2.5 rounded-md border border-slate-300 bg-white text-sm text-slate-800"
+              aria-label="Filtrar por delegação"
+            >
+              <option value="">Todas Delegações</option>
+              {branches.map((b) => (
+                <option key={b.id} value={b.id}>
+                  {b.province} — {b.name}
+                </option>
+              ))}
+            </select>
+            <span className="text-xs font-medium text-slate-600 ml-1">Relatório:</span>
             <select
               value={reportType}
               onChange={(e) => setReportType(e.target.value as 'cashflow' | 'debts')}
@@ -191,20 +249,43 @@ export function ReiFinancePage(): JSX.Element {
             </select>
           </div>
           <Input label="Categoria" placeholder="Ex.: Mensalidade Segurança" value={category} onChange={(e) => setCategory(e.target.value)} required />
-          <div>
-            <label className="block text-sm font-medium text-slate-700 mb-1">Contrato (Opcional)</label>
-            <select
-              value={contractId}
-              onChange={(e) => setContractId(e.target.value)}
-              className="w-full h-10 px-3 rounded-md border border-slate-300 bg-white text-sm"
-            >
-              <option value="">Sem contrato associado</option>
-              {contracts.map((c) => (
-                <option key={c.id} value={c.id}>{c.referenceCode} — {c.client.name}</option>
-              ))}
-            </select>
+          <Input label="Descrição (Opcional)" placeholder="Ex.: Factura referente ao mês corrente" value={description} onChange={(e) => setDescription(e.target.value)} />
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div>
+              <label className="block text-sm font-medium text-slate-700 mb-1">Delegação (Opcional)</label>
+              <select
+                value={branchId}
+                onChange={(e) => setBranchId(e.target.value)}
+                className="w-full h-10 px-3 rounded-md border border-slate-300 bg-white text-sm"
+              >
+                <option value="">Sem delegação</option>
+                {branches.map((b) => (
+                  <option key={b.id} value={b.id}>{b.province} — {b.name}</option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="block text-sm font-medium text-slate-700 mb-1">Contrato (Opcional)</label>
+              <select
+                value={contractId}
+                onChange={(e) => setContractId(e.target.value)}
+                className="w-full h-10 px-3 rounded-md border border-slate-300 bg-white text-sm"
+              >
+                <option value="">Sem contrato associado</option>
+                {contracts.map((c) => (
+                  <option key={c.id} value={c.id}>{c.referenceCode} — {c.client.name}</option>
+                ))}
+              </select>
+            </div>
           </div>
-          <Input label="Valor Base (MT)" type="number" step="0.01" placeholder="Ex.: 50000.00" value={amount} onChange={(e) => setAmount(e.target.value)} required />
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <Input label="Valor Base (MT)" type="number" step="0.01" placeholder="Ex.: 50000.00" value={amount} onChange={(e) => setAmount(e.target.value)} required />
+            {type === 'REVENUE' ? (
+              <Input label="Taxa de IVA (%)" type="number" step="0.01" value={vatRatePercent} onChange={(e) => setVatRatePercent(e.target.value)} required />
+            ) : (
+              <div />
+            )}
+          </div>
           <Input label="Data de Vencimento" type="date" value={dueDate} onChange={(e) => setDueDate(e.target.value)} required />
           <div className="flex justify-end gap-2">
             <Button variant="secondary" onClick={() => setModalOpen(false)}>Cancelar</Button>

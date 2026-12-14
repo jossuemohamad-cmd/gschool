@@ -65,6 +65,14 @@ export interface ReiContractItem {
   endDate: string;
   status: ReiContractStatus;
   client: ReiClientItem;
+  securityPosts?: Array<{
+    id: string;
+    name: string;
+    province: string;
+    district: string;
+    requiredGuards: number;
+    operationalStatus: ReiPostOperationalStatus;
+  }>;
 }
 
 export interface ReiSecurityPostItem {

@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import type { FormEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { BarChart3, Pencil, Plus } from 'lucide-react';
+import { BarChart3, Eye, Pencil, Plus } from 'lucide-react';
 import { Badge } from '../../components/ui/Badge';
 import { Button } from '../../components/ui/Button';
 import { DataTable, type ColumnDef } from '../../components/ui/DataTable';
@@ -35,6 +35,7 @@ export function ReiContractsPage(): JSX.Element {
   const [editContractStatus, setEditContractStatus] = useState<ReiContractItem['status']>('ACTIVO');
   const [editContractMonthly, setEditContractMonthly] = useState('');
   const [editContractEnd, setEditContractEnd] = useState('');
+  const [viewingContract, setViewingContract] = useState<ReiContractItem | null>(null);
   const [profitability, setProfitability] = useState<ContractProfitability | null>(null);
 
   // Client state
@@ -42,6 +43,7 @@ export function ReiContractsPage(): JSX.Element {
   const [clientNuit, setClientNuit] = useState('');
   const [contactPerson, setContactPerson] = useState('');
   const [clientPhone, setClientPhone] = useState('');
+  const [clientEmail, setClientEmail] = useState('');
   const [clientAddress, setClientAddress] = useState('');
 
   // Contract state
@@ -74,6 +76,7 @@ export function ReiContractsPage(): JSX.Element {
           nuit: clientNuit,
           contactPerson,
           phone: clientPhone,
+          email: clientEmail || undefined,
           address: clientAddress,
         }),
       }),
@@ -93,6 +96,7 @@ export function ReiContractsPage(): JSX.Element {
           nuit: clientNuit,
           contactPerson,
           phone: clientPhone,
+          email: clientEmail || undefined,
           address: clientAddress,
         }),
       }),
@@ -174,6 +178,14 @@ export function ReiContractsPage(): JSX.Element {
           <Button
             variant="secondary"
             className="h-8 px-2.5 text-xs"
+            onClick={() => setViewingContract(c)}
+          >
+            <Eye className="w-3.5 h-3.5" strokeWidth={1.75} />
+            <span>Detalhe</span>
+          </Button>
+          <Button
+            variant="secondary"
+            className="h-8 px-2.5 text-xs"
             onClick={() => {
               setEditingContract(c);
               setEditContractStatus(c.status);
@@ -219,6 +231,7 @@ export function ReiContractsPage(): JSX.Element {
             setClientNuit(cl.nuit);
             setContactPerson(cl.contactPerson);
             setClientPhone(cl.phone);
+            setClientEmail(cl.email ?? '');
             setClientAddress(cl.address);
           }}
         >
@@ -249,6 +262,7 @@ export function ReiContractsPage(): JSX.Element {
               setClientNuit('');
               setContactPerson('');
               setClientPhone('');
+              setClientEmail('');
               setClientAddress('');
               setClientModalOpen(true);
             }}
@@ -332,10 +346,21 @@ export function ReiContractsPage(): JSX.Element {
           <Input label="NUIT" placeholder="Ex.: 400123456" value={clientNuit} onChange={(e) => setClientNuit(e.target.value)} required />
           <Input label="Pessoa de Contacto" placeholder="Ex.: Dr. António Mondlane" value={contactPerson} onChange={(e) => setContactPerson(e.target.value)} required />
           <Input label="Telefone" placeholder="Ex.: 84 300 4000" value={clientPhone} onChange={(e) => setClientPhone(e.target.value)} required />
+          <Input label="E-mail (Opcional)" type="email" placeholder="Ex.: contacto@cliente.co.mz" value={clientEmail} onChange={(e) => setClientEmail(e.target.value)} />
           <Input label="Endereço" placeholder="Ex.: Av. Samora Machel, Maputo" value={clientAddress} onChange={(e) => setClientAddress(e.target.value)} required />
           <div className="flex justify-end gap-2">
-            <Button variant="secondary" onClick={() => setClientModalOpen(false)}>Cancelar</Button>
-            <Button type="submit" disabled={clientMutation.isPending}>Guardar</Button>
+            <Button
+              variant="secondary"
+              onClick={() => {
+                setClientModalOpen(false);
+                setEditingClient(null);
+              }}
+            >
+              Cancelar
+            </Button>
+            <Button type="submit" disabled={clientMutation.isPending || updateClientMutation.isPending}>
+              Guardar
+            </Button>
           </div>
         </form>
       </Modal>
@@ -485,6 +510,50 @@ export function ReiContractsPage(): JSX.Element {
             <Button type="submit" disabled={updateContractMutation.isPending}>Guardar</Button>
           </div>
         </form>
+      </Modal>
+
+      <Modal
+        open={Boolean(viewingContract)}
+        onClose={() => setViewingContract(null)}
+        title={`Detalhes do Contrato — ${viewingContract?.referenceCode ?? ''}`}
+        maxWidthClass="max-w-2xl"
+      >
+        {viewingContract ? (
+          <div className="space-y-4 text-xs">
+            <div className="p-3 rounded-md bg-slate-50 border border-slate-200 grid grid-cols-1 sm:grid-cols-2 gap-2">
+              <div><strong>Cliente:</strong> {viewingContract.client.name}</div>
+              <div><strong>Modalidade:</strong> {viewingContract.securityType}</div>
+              <div><strong>Valor Mensal:</strong> {formatCurrencyMT(viewingContract.monthlyValue)}</div>
+              <div><strong>Valor Global:</strong> {formatCurrencyMT(viewingContract.globalValue)}</div>
+              <div><strong>Postos / Vigilantes:</strong> {viewingContract.postsCount} posto(s) / {viewingContract.guardsCount} vigilante(s)</div>
+              <div><strong>Vigência:</strong> {formatDateMZ(viewingContract.startDate)} — {formatDateMZ(viewingContract.endDate)}</div>
+            </div>
+            <div>
+              <h4 className="font-semibold uppercase tracking-wider text-slate-500 mb-1.5">
+                Postos de Segurança Vinculados ({viewingContract.securityPosts?.length ?? 0})
+              </h4>
+              {!viewingContract.securityPosts || viewingContract.securityPosts.length === 0 ? (
+                <p className="text-slate-500">Nenhum posto vinculado a este contrato ainda.</p>
+              ) : (
+                <div className="border border-slate-200 rounded-md divide-y divide-slate-200">
+                  {viewingContract.securityPosts.map((p) => (
+                    <div key={p.id} className="px-3 py-2 flex items-center justify-between">
+                      <div>
+                        <span className="font-medium text-slate-900">{p.name}</span> — {p.province} / {p.district} ({p.requiredGuards} vigilantes)
+                      </div>
+                      <Badge variant={p.operationalStatus === 'ACTIVO' ? 'success' : 'warning'}>
+                        {p.operationalStatus}
+                      </Badge>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+            <div className="flex justify-end">
+              <Button variant="secondary" onClick={() => setViewingContract(null)}>Fechar</Button>
+            </div>
+          </div>
+        ) : null}
       </Modal>
     </div>
   );
