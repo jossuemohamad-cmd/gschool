@@ -47,7 +47,14 @@ export function AuthProvider({ children }: { children: ReactNode }): JSX.Element
       const session = await apiFetch<UserSession>('/auth/me');
       applySession(session);
     } catch {
-      applySession(null);
+      try {
+        const refreshed = await apiFetch<{ session: UserSession }>('/auth/refresh', {
+          method: 'POST',
+        });
+        applySession(refreshed.session);
+      } catch {
+        applySession(null);
+      }
     } finally {
       setLoading(false);
     }

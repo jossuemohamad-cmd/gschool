@@ -289,7 +289,7 @@ export class AuthService {
 
     const accessToken = this.jwtService.sign(payload, {
       secret: this.getAccessSecret(),
-      expiresIn: this.configService.get<string>('JWT_ACCESS_EXPIRES_IN') ?? '15m',
+      expiresIn: this.configService.get<string>('JWT_ACCESS_EXPIRES_IN') ?? '2h',
     });
 
     const refreshToken = this.jwtService.sign(

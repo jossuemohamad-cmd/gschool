@@ -16,7 +16,28 @@ export function setApiOrganizationHeader(orgIdOrCode: OrganizationCode | string 
   activeOrganizationHeader = orgIdOrCode;
 }
 
-export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise<T> {
+let refreshInFlight: Promise<boolean> | null = null;
+
+async function tryRefreshAuthToken(): Promise<boolean> {
+  if (!refreshInFlight) {
+    refreshInFlight = fetch('/api/auth/refresh', {
+      method: 'POST',
+      credentials: 'include',
+    })
+      .then((res) => res.ok)
+      .catch(() => false)
+      .finally(() => {
+        refreshInFlight = null;
+      });
+  }
+  return refreshInFlight;
+}
+
+export async function apiFetch<T>(
+  path: string,
+  init: RequestInit = {},
+  allowRetry = true,
+): Promise<T> {
   const headers = new Headers(init.headers);
 
   if (!(init.body instanceof FormData) && !headers.has('Content-Type')) {
@@ -32,6 +53,19 @@ export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise
     headers,
     credentials: 'include',
   });
+
+  if (
+    response.status === 401 &&
+    allowRetry &&
+    !path.startsWith('/auth/login') &&
+    !path.startsWith('/auth/refresh') &&
+    !path.startsWith('/auth/verify-2fa')
+  ) {
+    const refreshed = await tryRefreshAuthToken();
+    if (refreshed) {
+      return apiFetch<T>(path, init, false);
+    }
+  }
 
   if (!response.ok) {
     let message = 'Ocorreu um erro ao comunicar com o servidor.';

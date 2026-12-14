@@ -99,13 +99,13 @@ export class AuthController {
   }
 
   private setAuthCookies(res: Response, accessToken: string, refreshToken: string): void {
-    const isProd = process.env.NODE_ENV === 'production';
+    const isProd = process.env.NODE_ENV === 'production' || Boolean(process.env.VERCEL);
     res.cookie('access_token', accessToken, {
       httpOnly: true,
       sameSite: 'lax',
       secure: isProd,
       path: '/',
-      maxAge: 15 * 60 * 1000,
+      maxAge: 2 * 60 * 60 * 1000,
     });
     res.cookie('refresh_token', refreshToken, {
       httpOnly: true,
