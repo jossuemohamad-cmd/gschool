@@ -1,11 +1,20 @@
 import { useState } from 'react';
-import type { FormEvent } from 'react';
+import type { FormEvent, ReactNode } from 'react';
 import {
   ArrowLeft,
   ArrowRight,
+  BarChart3,
+  BookOpen,
+  FileText,
+  GraduationCap,
+  Headphones,
+  Info,
   KeyRound,
   Lock,
   MapPin,
+  Shield,
+  ShieldCheck,
+  Users,
 } from 'lucide-react';
 import { Button } from '../../components/ui/Button';
 import { Input } from '../../components/ui/Input';
@@ -13,18 +22,25 @@ import { ApiError } from '../../lib/api';
 import type { OrganizationCode } from '../../types/common';
 import { useAuth } from './AuthContext';
 
+interface FeatureItem {
+  label: string;
+  icon: ReactNode;
+}
+
 interface CompanyCardConfig {
   code: OrganizationCode;
   name: string;
   sector: string;
   location: string;
-  subtitle: string;
+  tagline: string;
   logoSrc: string;
   placeholderEmail: string;
   topBorderClass: string;
   badgeClass: string;
-  linkClass: string;
+  badgeIcon: ReactNode;
   buttonClass: string;
+  accentGlowClass: string;
+  features: FeatureItem[];
 }
 
 const COMPANIES: CompanyCardConfig[] = [
@@ -32,29 +48,103 @@ const COMPANIES: CompanyCardConfig[] = [
     code: 'WAMIR',
     name: 'Wamir International School',
     sector: 'Ensino & Formação',
-    location: 'Vilankulo, Inhambane',
-    subtitle: 'Inscrições, propinas, caixa diário e relatórios escolares.',
+    location: 'Vilankulo, Moçambique',
+    tagline: 'Educação de excelência para um futuro melhor.',
     logoSrc: '/logos/wamir-school.png',
     placeholderEmail: 'admin@wamir.mz',
-    topBorderClass: 'border-t-[#1A2942] hover:border-[#B59449]',
-    badgeClass: 'text-[#8C6D2E] bg-[#B59449]/10 border-[#B59449]/30',
-    linkClass: 'text-[#1A2942] group-hover:text-[#B59449]',
-    buttonClass: 'bg-[#1A2942] hover:bg-[#142034] text-white border-[#1A2942]',
+    topBorderClass: 'border-t-[#F56A00]',
+    badgeClass: 'bg-[#FFF0E5] text-[#C25100]',
+    badgeIcon: <GraduationCap className="w-4 h-4 shrink-0" strokeWidth={2} />,
+    buttonClass: 'bg-[#F56A00] hover:bg-[#DC5F00] text-white',
+    accentGlowClass: 'from-[#F56A00]/10 via-[#F56A00]/5 to-transparent',
+    features: [
+      { label: 'Gestão Académica', icon: <BookOpen className="w-4 h-4" strokeWidth={1.75} /> },
+      { label: 'Perfil de Alunos', icon: <Users className="w-4 h-4" strokeWidth={1.75} /> },
+      { label: 'Relatórios e Estatísticas', icon: <BarChart3 className="w-4 h-4" strokeWidth={1.75} /> },
+    ],
   },
   {
     code: 'REI_SEGURANCA',
     name: 'Rei Segurança Privada, Lda',
     sector: 'Segurança Privada',
-    location: 'Operações & Delegações',
-    subtitle: 'Postos, escalas, contratos, facturação, RH e salários.',
+    location: 'Maputo, Moçambique',
+    tagline: 'Segurança e tranquilidade em primeiro lugar.',
     logoSrc: '/logos/rei-seguranca.png',
     placeholderEmail: 'admin@reiseguranca.mz',
-    topBorderClass: 'border-t-[#1580C7] hover:border-[#1580C7]',
-    badgeClass: 'text-[#0B5E7D] bg-[#1580C7]/10 border-[#1580C7]/30',
-    linkClass: 'text-[#0B5E7D] group-hover:text-[#1580C7]',
-    buttonClass: 'bg-[#1580C7] hover:bg-[#0B5E7D] text-white border-[#1580C7]',
+    topBorderClass: 'border-t-[#0E76BC]',
+    badgeClass: 'bg-[#E8F3FC] text-[#0B5E99]',
+    badgeIcon: <ShieldCheck className="w-4 h-4 shrink-0" strokeWidth={2} />,
+    buttonClass: 'bg-[#082752] hover:bg-[#051B3B] text-white',
+    accentGlowClass: 'from-[#0E76BC]/10 via-[#0E76BC]/5 to-transparent',
+    features: [
+      { label: 'Gestão de Segurança', icon: <Shield className="w-4 h-4" strokeWidth={1.75} /> },
+      { label: 'Controlo de Pessoal', icon: <Users className="w-4 h-4" strokeWidth={1.75} /> },
+      { label: 'Relatórios Operacionais', icon: <FileText className="w-4 h-4" strokeWidth={1.75} /> },
+    ],
   },
 ];
+
+function LoginBackgroundDecor(): JSX.Element {
+  return (
+    <div className="pointer-events-none absolute inset-0 overflow-hidden" aria-hidden="true">
+      {/* Top-left navy + orange corner wave */}
+      <svg
+        viewBox="0 0 320 220"
+        fill="none"
+        className="absolute top-0 left-0 w-52 sm:w-72 h-auto"
+      >
+        <path d="M0 0H210C165 65 95 115 0 145V0Z" fill="#082752" />
+        <path d="M185 0H225C175 75 100 130 0 162V138C90 108 152 60 185 0Z" fill="#F56A00" />
+      </svg>
+
+      {/* Subtle top-left dot grid */}
+      <svg
+        viewBox="0 0 120 80"
+        fill="none"
+        className="hidden sm:block absolute top-28 left-8 w-28 opacity-40"
+      >
+        {[0, 20, 40, 60].map((y) =>
+          [0, 20, 40, 60, 80, 100].map((x) => (
+            <circle key={`${x}-${y}`} cx={x + 6} cy={y + 6} r="2.5" fill="#93B4DC" />
+          )),
+        )}
+      </svg>
+
+      {/* Bottom-left orange + navy corner wave */}
+      <svg
+        viewBox="0 0 320 220"
+        fill="none"
+        className="absolute bottom-0 left-0 w-52 sm:w-72 h-auto"
+      >
+        <path d="M0 220V80C90 112 160 162 215 220H0Z" fill="#082752" />
+        <path d="M0 60C102 95 178 150 238 220H202C148 160 80 112 0 85V60Z" fill="#F56A00" />
+      </svg>
+
+      {/* Right soft translucent blue wave + orange swoosh */}
+      <svg
+        viewBox="0 0 360 720"
+        fill="none"
+        className="absolute top-0 right-0 h-full w-64 sm:w-96"
+        preserveAspectRatio="none"
+      >
+        <path
+          d="M360 0H180C120 150 240 280 150 430C90 530 160 640 220 720H360V0Z"
+          fill="#DCEAF9"
+          fillOpacity="0.65"
+        />
+        <path
+          d="M360 40C250 130 220 280 300 410C330 460 345 520 360 560V40Z"
+          fill="#C5DEF7"
+          fillOpacity="0.55"
+        />
+        <path
+          d="M210 470C260 420 315 395 360 385V405C315 415 268 438 210 470Z"
+          fill="#F56A00"
+        />
+      </svg>
+    </div>
+  );
+}
 
 export function LoginPage(): JSX.Element {
   const { login, verifyTwoFactor } = useAuth();
@@ -117,29 +207,48 @@ export function LoginPage(): JSX.Element {
   }
 
   return (
-    <div className="min-h-screen bg-slate-100 flex items-center justify-center p-4 sm:p-6">
-      <div className="w-full max-w-3xl">
-        <div className="text-center mb-8">
-          <h1 className="text-2xl font-semibold text-slate-900 tracking-tight">
-            Plataforma de Gestão Empresarial
+    <div className="min-h-screen relative bg-gradient-to-br from-[#F4F8FD] via-white to-[#EAF2FC] flex flex-col items-center justify-center px-4 py-10 overflow-hidden">
+      <LoginBackgroundDecor />
+
+      <div className="relative z-10 w-full max-w-5xl">
+        {/* Header */}
+        <div className="text-center mb-8 sm:mb-10">
+          <div className="w-14 h-1.5 rounded-full bg-[#F56A00] mx-auto mb-4" />
+          <h1 className="text-3xl sm:text-4xl font-bold text-[#082147] tracking-tight">
+            {selectedOrg ? selectedOrg.name : 'Selecione a Instituição'}
           </h1>
-          <p className="text-sm text-slate-600 mt-1">
+          <p className="text-sm sm:text-base text-slate-600 mt-2">
             {selectedOrg
-              ? `Iniciar sessão em ${selectedOrg.name}`
-              : 'Seleccione a instituição onde pretende entrar'}
+              ? 'Introduza as suas credenciais de acesso para continuar'
+              : 'Escolha a instituição onde pretende entrar para continuar'}
           </p>
         </div>
 
+        {/* Two Institution Cards OR Login Form */}
         {!selectedOrg ? (
           <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
             {COMPANIES.map((company) => (
-              <button
+              <div
                 key={company.code}
-                type="button"
                 onClick={() => handleSelectCompany(company)}
-                className={`group text-left bg-white rounded-lg border border-slate-200 border-t-4 ${company.topBorderClass} p-6 shadow-sm hover:shadow-md transition-all focus:outline-none focus:ring-2 focus:ring-slate-400 flex flex-col justify-between`}
+                role="button"
+                tabIndex={0}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    handleSelectCompany(company);
+                  }
+                }}
+                className={`group relative overflow-hidden bg-white rounded-2xl border border-slate-200/90 border-t-4 ${company.topBorderClass} p-6 sm:p-7 shadow-[0_10px_30px_rgba(8,33,71,0.08)] hover:shadow-[0_14px_36px_rgba(8,33,71,0.13)] transition-all cursor-pointer flex flex-col justify-between focus:outline-none focus:ring-2 focus:ring-[#082752]`}
               >
-                <div>
+                {/* Soft decorative glow inside right side of card */}
+                <div
+                  className={`pointer-events-none absolute -right-10 top-12 w-44 h-44 rounded-full bg-gradient-to-br ${company.accentGlowClass} blur-xl`}
+                  aria-hidden="true"
+                />
+
+                <div className="relative z-10">
+                  {/* Top row: Logo + Sector Pill */}
                   <div className="flex items-start justify-between gap-3">
                     <div className="h-20 flex items-center">
                       <img
@@ -149,40 +258,58 @@ export function LoginPage(): JSX.Element {
                       />
                     </div>
                     <span
-                      className={`text-xs font-medium border px-2.5 py-1 rounded shrink-0 ${company.badgeClass}`}
+                      className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-semibold shrink-0 ${company.badgeClass}`}
                     >
-                      {company.sector}
+                      {company.badgeIcon}
+                      <span>{company.sector}</span>
                     </span>
                   </div>
 
-                  <h2 className="mt-4 text-lg font-semibold text-slate-900">
+                  {/* Title, Location, Tagline */}
+                  <h2 className="mt-4 text-xl font-bold text-[#082147] tracking-tight">
                     {company.name}
                   </h2>
-                  <div className="mt-1 flex items-center gap-1.5 text-xs text-slate-500">
-                    <MapPin className="w-3.5 h-3.5 text-slate-400 shrink-0" strokeWidth={1.75} />
+                  <div className="mt-1 flex items-center gap-1.5 text-xs font-medium text-slate-600">
+                    <MapPin className="w-3.5 h-3.5 text-[#082147] shrink-0" strokeWidth={2} />
                     <span>{company.location}</span>
                   </div>
-                  <p className="mt-3 text-sm text-slate-600 leading-relaxed">
-                    {company.subtitle}
-                  </p>
+                  <p className="mt-2.5 text-sm text-slate-600">{company.tagline}</p>
+
+                  {/* 3 Feature Icons */}
+                  <div className="mt-5 pt-4 border-t border-slate-100 grid grid-cols-3 gap-2">
+                    {company.features.map((feat) => (
+                      <div key={feat.label} className="flex items-center gap-2 min-w-0">
+                        <span className="w-8 h-8 rounded-full bg-[#EEF4FC] text-[#082147] flex items-center justify-center shrink-0">
+                          {feat.icon}
+                        </span>
+                        <span className="text-[11px] font-medium text-slate-700 leading-tight">
+                          {feat.label}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
                 </div>
 
-                <div
-                  className={`mt-6 pt-4 border-t border-slate-100 flex items-center justify-between text-sm font-semibold transition-colors ${company.linkClass}`}
+                {/* Full-width rounded pill CTA */}
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    handleSelectCompany(company);
+                  }}
+                  className={`relative z-10 mt-6 w-full h-12 rounded-full text-sm font-semibold inline-flex items-center justify-center gap-2 shadow-sm transition-colors ${company.buttonClass}`}
                 >
                   <span>Entrar no Portal</span>
                   <ArrowRight className="w-4 h-4" strokeWidth={2} />
-                </div>
-              </button>
+                </button>
+              </div>
             ))}
           </div>
         ) : (
           <div
-            className={`w-full max-w-md mx-auto bg-white border border-slate-200 border-t-4 ${
-              selectedOrg.code === 'WAMIR' ? 'border-t-[#1A2942]' : 'border-t-[#1580C7]'
-            } rounded-lg shadow-sm overflow-hidden`}
+            className={`w-full max-w-md mx-auto bg-white border border-slate-200/90 border-t-4 ${selectedOrg.topBorderClass} rounded-2xl shadow-[0_12px_36px_rgba(8,33,71,0.10)] overflow-hidden`}
           >
-            <div className="bg-white border-b border-slate-200 px-6 py-4 flex items-center justify-between gap-3">
+            <div className="bg-slate-50/70 border-b border-slate-200 px-6 py-4 flex items-center justify-between gap-3">
               <div className="flex items-center gap-3 min-w-0">
                 <img
                   src={selectedOrg.logoSrc}
@@ -190,7 +317,7 @@ export function LoginPage(): JSX.Element {
                   className="h-12 w-auto object-contain shrink-0"
                 />
                 <div className="min-w-0">
-                  <h2 className="text-sm font-semibold text-slate-900 leading-tight truncate">
+                  <h2 className="text-sm font-bold text-[#082147] leading-tight truncate">
                     {selectedOrg.name}
                   </h2>
                   <p className="text-xs text-slate-500 mt-0.5">{selectedOrg.sector}</p>
@@ -203,7 +330,7 @@ export function LoginPage(): JSX.Element {
                   setErrorMessage(null);
                   setTempToken(null);
                 }}
-                className="inline-flex items-center gap-1 text-xs font-medium text-slate-600 hover:text-slate-900 px-2.5 py-1.5 rounded-md border border-slate-200 bg-slate-50 hover:bg-slate-100 shrink-0"
+                className="inline-flex items-center gap-1 text-xs font-medium text-slate-600 hover:text-slate-900 px-3 py-1.5 rounded-full border border-slate-200 bg-white hover:bg-slate-100 shrink-0"
               >
                 <ArrowLeft className="w-3.5 h-3.5" strokeWidth={1.75} />
                 <span>Trocar</span>
@@ -212,7 +339,7 @@ export function LoginPage(): JSX.Element {
 
             <div className="p-6">
               {errorMessage ? (
-                <div className="mb-4 px-3 py-2.5 rounded-md bg-red-50 border border-red-200 text-xs text-red-700">
+                <div className="mb-4 px-3.5 py-2.5 rounded-lg bg-red-50 border border-red-200 text-xs text-red-700">
                   {errorMessage}
                 </div>
               ) : null}
@@ -238,10 +365,10 @@ export function LoginPage(): JSX.Element {
                   <button
                     type="submit"
                     disabled={submitting}
-                    className={`w-full h-10 px-4 rounded-md text-sm font-medium inline-flex items-center justify-center gap-2 transition-colors disabled:opacity-50 ${selectedOrg.buttonClass}`}
+                    className={`w-full h-11 rounded-full text-sm font-semibold inline-flex items-center justify-center gap-2 shadow-sm transition-colors disabled:opacity-50 ${selectedOrg.buttonClass}`}
                   >
                     <Lock className="w-4 h-4" strokeWidth={1.75} />
-                    <span>{submitting ? 'A validar...' : 'Entrar no Sistema'}</span>
+                    <span>{submitting ? 'A validar...' : 'Entrar no Portal'}</span>
                   </button>
                 </form>
               ) : (
@@ -262,7 +389,7 @@ export function LoginPage(): JSX.Element {
                   <div className="flex gap-2">
                     <Button
                       variant="secondary"
-                      className="flex-1"
+                      className="flex-1 rounded-full"
                       onClick={() => {
                         setTempToken(null);
                         setTotpCode('');
@@ -274,7 +401,7 @@ export function LoginPage(): JSX.Element {
                     <button
                       type="submit"
                       disabled={submitting}
-                      className={`flex-1 h-10 px-4 rounded-md text-sm font-medium inline-flex items-center justify-center gap-2 transition-colors disabled:opacity-50 ${selectedOrg.buttonClass}`}
+                      className={`flex-1 h-10 rounded-full text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors disabled:opacity-50 ${selectedOrg.buttonClass}`}
                     >
                       <KeyRound className="w-4 h-4" strokeWidth={1.75} />
                       <span>{submitting ? 'A verificar...' : 'Confirmar 2FA'}</span>
@@ -285,6 +412,28 @@ export function LoginPage(): JSX.Element {
             </div>
           </div>
         )}
+
+        {/* Bottom Support Bar */}
+        <div className="mt-8 sm:mt-10 mx-auto max-w-2xl bg-[#EEF4FC]/90 border border-blue-100 rounded-2xl sm:rounded-full px-6 py-3 flex flex-col sm:flex-row items-center justify-center gap-3 sm:gap-7 shadow-sm">
+          <div className="flex items-center gap-3">
+            <span className="w-7 h-7 rounded-full bg-[#1580C7] text-white flex items-center justify-center shrink-0">
+              <Info className="w-4 h-4" strokeWidth={2} />
+            </span>
+            <div className="text-xs leading-snug">
+              <p className="font-semibold text-[#082147]">Precisa de ajuda?</p>
+              <p className="text-slate-600">Contacte o suporte técnico para mais informações.</p>
+            </div>
+          </div>
+
+          <div className="hidden sm:block w-px h-7 bg-slate-300" aria-hidden="true" />
+
+          <div className="flex items-center gap-2 text-xs text-slate-700">
+            <Headphones className="w-5 h-5 text-[#082147] shrink-0" strokeWidth={1.75} />
+            <span>
+              Suporte: <strong className="text-[#082147] tabular-nums">+258 84 123 4567</strong>
+            </span>
+          </div>
+        </div>
       </div>
     </div>
   );
