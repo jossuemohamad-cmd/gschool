@@ -18,8 +18,9 @@ export class WamirStudentsController {
     @CurrentOrg() organizationId: string,
     @Query('search') search?: string,
     @Query('classId') classId?: string,
+    @Query('courseId') courseId?: string,
   ) {
-    return this.studentsService.findAll(organizationId, { search, classId });
+    return this.studentsService.findAll(organizationId, { search, classId, courseId });
   }
 
   @Get('guardian-statement')

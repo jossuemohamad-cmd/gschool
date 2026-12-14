@@ -1,7 +1,8 @@
-import { BadRequestException } from '@nestjs/common';
+import { BadRequestException, NotFoundException } from '@nestjs/common';
 import { Prisma, WamirDocumentType } from '@prisma/client';
 import type { DocumentsExportService } from '../../core/documents-export/documents-export.service';
 import type { PrismaService } from '../../prisma/prisma.service';
+import { WamirClassesService } from './classes/classes.service';
 import { WamirStudentsService } from './students/students.service';
 import { WamirTreasuryService } from './treasury/treasury.service';
 
@@ -18,8 +19,12 @@ describe('Wamir International School — Regras de Negócio Obrigatórias', () =
       create: jest.fn(),
       findMany: jest.fn(),
     },
+    wamirCourse: {
+      findFirst: jest.fn(),
+    },
     wamirClass: {
       findFirst: jest.fn(),
+      create: jest.fn(),
     },
     wamirStudent: {
       count: jest.fn(),
@@ -28,6 +33,7 @@ describe('Wamir International School — Regras de Negócio Obrigatórias', () =
   } as unknown as PrismaService;
 
   const exportService = {} as DocumentsExportService;
+  const classesService = new WamirClassesService(prisma);
   const treasuryService = new WamirTreasuryService(prisma, exportService);
   const studentsService = new WamirStudentsService(prisma, treasuryService);
 
@@ -103,5 +109,17 @@ describe('Wamir International School — Regras de Negócio Obrigatórias', () =
     expect(result.enrollmentTransaction).toBeTruthy();
     expect(result.enrollmentTransaction?.amount.toString()).toBe('250');
     expect(result.enrollmentTransaction?.receiptNumber).toBe('REC-WAM-00001');
+  });
+
+  it('deve bloquear criação de turma vinculada a curso inexistente ou de outra organização', async () => {
+    (prisma.wamirCourse.findFirst as jest.Mock).mockResolvedValue(null);
+
+    await expect(
+      classesService.create('org-wamir', {
+        courseId: 'curso-inexistente',
+        name: 'Turma A',
+        academicYear: 2026,
+      }),
+    ).rejects.toThrow(NotFoundException);
   });
 });

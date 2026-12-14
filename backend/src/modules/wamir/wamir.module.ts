@@ -1,6 +1,8 @@
 import { Module } from '@nestjs/common';
 import { WamirClassesController } from './classes/classes.controller';
 import { WamirClassesService } from './classes/classes.service';
+import { WamirCoursesController } from './courses/courses.controller';
+import { WamirCoursesService } from './courses/courses.service';
 import { WamirStudentsController } from './students/students.controller';
 import { WamirStudentsService } from './students/students.service';
 import { WamirTreasuryController } from './treasury/treasury.controller';
@@ -10,12 +12,14 @@ import { WamirTuitionService } from './tuition/tuition.service';
 
 @Module({
   controllers: [
+    WamirCoursesController,
     WamirClassesController,
     WamirStudentsController,
     WamirTuitionController,
     WamirTreasuryController,
   ],
   providers: [
+    WamirCoursesService,
     WamirClassesService,
     WamirStudentsService,
     WamirTuitionService,

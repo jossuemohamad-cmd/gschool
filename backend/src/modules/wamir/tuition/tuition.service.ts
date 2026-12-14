@@ -31,6 +31,7 @@ export class WamirTuitionService {
     filters: {
       referenceMonth?: string;
       classId?: string;
+      courseId?: string;
       status?: WamirTuitionStatus;
       studentId?: string;
     },
@@ -41,6 +42,8 @@ export class WamirTuitionService {
     if (filters.studentId) where.studentId = filters.studentId;
     if (filters.classId) {
       where.student = { classId: filters.classId };
+    } else if (filters.courseId) {
+      where.student = { schoolClass: { courseId: filters.courseId } };
     }
 
     return this.prisma.wamirTuition.findMany({
@@ -48,7 +51,7 @@ export class WamirTuitionService {
       orderBy: [{ referenceMonth: 'desc' }, { dueDate: 'asc' }],
       include: {
         student: {
-          include: { schoolClass: true },
+          include: { schoolClass: { include: { course: true } } },
         },
       },
     });
@@ -134,7 +137,7 @@ export class WamirTuitionService {
         paidDate: new Date(),
         invoiceId: tuition.invoiceId ?? transaction.id,
       },
-      include: { student: { include: { schoolClass: true } } },
+      include: { student: { include: { schoolClass: { include: { course: true } } } } },
     });
 
     return { tuition: updated, transaction };
@@ -147,7 +150,7 @@ export class WamirTuitionService {
     const tuition = await this.prisma.wamirTuition.findFirst({
       where: { id: tuitionId, organizationId },
       include: {
-        student: { include: { schoolClass: true } },
+        student: { include: { schoolClass: { include: { course: true } } } },
       },
     });
     if (!tuition) {
@@ -182,7 +185,8 @@ export class WamirTuitionService {
         <div class="box">
           <p><strong>Factura N.º:</strong> ${invoiceNumber}</p>
           <p><strong>Aluno:</strong> ${tuition.student.fullName} (${tuition.student.studentCode})</p>
-          <p><strong>Turma:</strong> ${tuition.student.schoolClass.name} (${tuition.student.schoolClass.academicYear})</p>
+          <p><strong>Curso:</strong> ${tuition.student.schoolClass.course.name}</p>
+          <p><strong>Turma:</strong> ${tuition.student.schoolClass.name}${tuition.student.schoolClass.shift ? ` (${tuition.student.schoolClass.shift})` : ''} — ${tuition.student.schoolClass.academicYear}</p>
           <p><strong>Encarregado de Educação:</strong> ${tuition.student.guardianName} — ${tuition.student.guardianPhone}</p>
           <p><strong>Mês de Referência:</strong> ${tuition.referenceMonth}</p>
           <p><strong>Data de Vencimento:</strong> ${this.exportService.formatDateMZ(tuition.dueDate)}</p>

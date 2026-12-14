@@ -7,23 +7,44 @@ import type { CreateWamirClassDto, UpdateWamirClassDto } from './classes.dto';
 export class WamirClassesService {
   constructor(private readonly prisma: PrismaService) {}
 
-  async findAll(organizationId: string) {
+  async findAll(organizationId: string, courseId?: string) {
     return this.prisma.wamirClass.findMany({
-      where: { organizationId },
-      orderBy: [{ academicYear: 'desc' }, { name: 'asc' }],
+      where: {
+        organizationId,
+        courseId: courseId || undefined,
+      },
+      orderBy: [{ academicYear: 'desc' }, { course: { name: 'asc' } }, { name: 'asc' }],
       include: {
+        course: true,
         _count: { select: { students: true } },
       },
     });
   }
 
   async create(organizationId: string, dto: CreateWamirClassDto) {
+    const course = await this.prisma.wamirCourse.findFirst({
+      where: { id: dto.courseId, organizationId },
+    });
+    if (!course) {
+      throw new NotFoundException('Curso seleccionado não encontrado.');
+    }
+
+    const monthlyTuitionFee = dto.monthlyTuitionFee
+      ? new Prisma.Decimal(dto.monthlyTuitionFee)
+      : new Prisma.Decimal(course.monthlyTuitionFee);
+
     return this.prisma.wamirClass.create({
       data: {
         organizationId,
+        courseId: course.id,
         name: dto.name.trim(),
+        shift: dto.shift?.trim() || null,
         academicYear: dto.academicYear,
-        monthlyTuitionFee: new Prisma.Decimal(dto.monthlyTuitionFee),
+        monthlyTuitionFee,
+      },
+      include: {
+        course: true,
+        _count: { select: { students: true } },
       },
     });
   }
@@ -36,14 +57,29 @@ export class WamirClassesService {
       throw new NotFoundException('Turma não encontrada.');
     }
 
+    if (dto.courseId) {
+      const course = await this.prisma.wamirCourse.findFirst({
+        where: { id: dto.courseId, organizationId },
+      });
+      if (!course) {
+        throw new NotFoundException('Curso seleccionado não encontrado.');
+      }
+    }
+
     return this.prisma.wamirClass.update({
       where: { id: existing.id },
       data: {
+        courseId: dto.courseId,
         name: dto.name?.trim(),
+        shift: dto.shift !== undefined ? dto.shift?.trim() || null : undefined,
         academicYear: dto.academicYear,
         monthlyTuitionFee: dto.monthlyTuitionFee
           ? new Prisma.Decimal(dto.monthlyTuitionFee)
           : undefined,
+      },
+      include: {
+        course: true,
+        _count: { select: { students: true } },
       },
     });
   }

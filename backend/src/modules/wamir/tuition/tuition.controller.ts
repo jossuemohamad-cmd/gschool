@@ -16,12 +16,14 @@ export class WamirTuitionController {
     @CurrentOrg() organizationId: string,
     @Query('referenceMonth') referenceMonth?: string,
     @Query('classId') classId?: string,
+    @Query('courseId') courseId?: string,
     @Query('status') status?: WamirTuitionStatus,
     @Query('studentId') studentId?: string,
   ) {
     return this.tuitionService.findAll(organizationId, {
       referenceMonth,
       classId,
+      courseId,
       status,
       studentId,
     });

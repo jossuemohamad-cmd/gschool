@@ -12,6 +12,7 @@ import { ApiError, apiFetch, downloadAuthenticatedFile } from '../../lib/api';
 import { formatCurrencyMT, formatDateMZ } from '../../utils/formatters';
 import type {
   WamirClassItem,
+  WamirCourseItem,
   WamirDocumentType,
   WamirStudentItem,
   WamirTransactionItem,
@@ -53,12 +54,14 @@ async function uploadWamirFile(file: File, folder: string): Promise<string> {
 export function WamirStudentsPage(): JSX.Element {
   const queryClient = useQueryClient();
   const [search, setSearch] = useState('');
+  const [filterCourseId, setFilterCourseId] = useState('');
   const [filterClassId, setFilterClassId] = useState('');
   const [modalOpen, setModalOpen] = useState(false);
   const [editingStudent, setEditingStudent] = useState<WamirStudentItem | null>(null);
   const [editFullName, setEditFullName] = useState('');
   const [editGuardianName, setEditGuardianName] = useState('');
   const [editGuardianPhone, setEditGuardianPhone] = useState('');
+  const [editCourseId, setEditCourseId] = useState('');
   const [editClassId, setEditClassId] = useState('');
   const [confirmPayStudent, setConfirmPayStudent] = useState<WamirStudentItem | null>(null);
   const [enrollPayMethod, setEnrollPayMethod] = useState('Numerário');
@@ -78,19 +81,26 @@ export function WamirStudentsPage(): JSX.Element {
   const [guardianName, setGuardianName] = useState('');
   const [guardianPhone, setGuardianPhone] = useState('');
   const [guardianEmail, setGuardianEmail] = useState('');
+  const [courseId, setCourseId] = useState('');
   const [classId, setClassId] = useState('');
   const [payNow, setPayNow] = useState(true);
   const [paymentMethod, setPaymentMethod] = useState('Numerário');
 
   const { data: students = [] } = useQuery({
-    queryKey: ['wamir', 'students', search, filterClassId],
+    queryKey: ['wamir', 'students', search, filterCourseId, filterClassId],
     queryFn: () => {
       const params = new URLSearchParams();
       if (search) params.set('search', search);
+      if (filterCourseId) params.set('courseId', filterCourseId);
       if (filterClassId) params.set('classId', filterClassId);
       const qs = params.toString();
       return apiFetch<WamirStudentItem[]>(`/wamir/students${qs ? `?${qs}` : ''}`);
     },
+  });
+
+  const { data: courses = [] } = useQuery({
+    queryKey: ['wamir', 'courses'],
+    queryFn: () => apiFetch<WamirCourseItem[]>('/wamir/courses'),
   });
 
   const { data: classes = [] } = useQuery({
@@ -205,7 +215,12 @@ export function WamirStudentsPage(): JSX.Element {
   const columns: Array<ColumnDef<WamirStudentItem>> = [
     { key: 'code', header: 'Código', render: (s) => <span className="font-medium">{s.studentCode}</span> },
     { key: 'name', header: 'Aluno', render: (s) => s.fullName },
-    { key: 'class', header: 'Turma', render: (s) => s.schoolClass.name },
+    { key: 'course', header: 'Curso', render: (s) => s.schoolClass.course?.name ?? '—' },
+    {
+      key: 'class',
+      header: 'Turma',
+      render: (s) => `${s.schoolClass.name}${s.schoolClass.shift ? ` (${s.schoolClass.shift})` : ''}`,
+    },
     { key: 'birth', header: 'Nascimento', render: (s) => formatDateMZ(s.birthDate) },
     {
       key: 'guardian',
@@ -243,6 +258,7 @@ export function WamirStudentsPage(): JSX.Element {
               setEditFullName(s.fullName);
               setEditGuardianName(s.guardianName);
               setEditGuardianPhone(s.guardianPhone);
+              setEditCourseId(s.schoolClass.courseId);
               setEditClassId(s.classId);
             }}
           >
@@ -288,7 +304,10 @@ export function WamirStudentsPage(): JSX.Element {
           </Button>
           <Button
             onClick={() => {
-              setClassId(classes[0]?.id ?? '');
+              const firstCourseId = courses[0]?.id ?? '';
+              setCourseId(firstCourseId);
+              const firstClass = classes.find((c) => !firstCourseId || c.courseId === firstCourseId);
+              setClassId(firstClass?.id ?? '');
               setModalOpen(true);
             }}
           >
@@ -306,19 +325,39 @@ export function WamirStudentsPage(): JSX.Element {
         onSearchChange={setSearch}
         searchPlaceholder="Pesquisar por aluno, código ou encarregado..."
         filters={
-          <select
-            value={filterClassId}
-            onChange={(e) => setFilterClassId(e.target.value)}
-            className="h-10 px-3 rounded-md border border-slate-300 bg-white text-sm text-slate-800"
-            aria-label="Filtrar por turma"
-          >
-            <option value="">Todas as Turmas</option>
-            {classes.map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.name} ({c.academicYear})
-              </option>
-            ))}
-          </select>
+          <div className="flex flex-wrap items-center gap-2">
+            <select
+              value={filterCourseId}
+              onChange={(e) => {
+                setFilterCourseId(e.target.value);
+                setFilterClassId('');
+              }}
+              className="h-10 px-3 rounded-md border border-slate-300 bg-white text-sm text-slate-800"
+              aria-label="Filtrar por curso"
+            >
+              <option value="">Todos os Cursos</option>
+              {courses.map((cr) => (
+                <option key={cr.id} value={cr.id}>
+                  {cr.name}
+                </option>
+              ))}
+            </select>
+            <select
+              value={filterClassId}
+              onChange={(e) => setFilterClassId(e.target.value)}
+              className="h-10 px-3 rounded-md border border-slate-300 bg-white text-sm text-slate-800"
+              aria-label="Filtrar por turma"
+            >
+              <option value="">Todas as Turmas</option>
+              {classes
+                .filter((c) => !filterCourseId || c.courseId === filterCourseId)
+                .map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.course?.name ?? 'Curso'} — {c.name} ({c.academicYear})
+                  </option>
+                ))}
+            </select>
+          </div>
         }
       />
 
@@ -352,7 +391,7 @@ export function WamirStudentsPage(): JSX.Element {
             />
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
               <label className="block text-sm font-medium text-slate-700 mb-1">
                 Tipo de Documento
@@ -373,6 +412,30 @@ export function WamirStudentsPage(): JSX.Element {
               onChange={(e) => setIdDocumentNumber(e.target.value)}
               required
             />
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div>
+              <label className="block text-sm font-medium text-slate-700 mb-1">Curso</label>
+              <select
+                value={courseId}
+                onChange={(e) => {
+                  const nextCourseId = e.target.value;
+                  setCourseId(nextCourseId);
+                  const matching = classes.filter((c) => c.courseId === nextCourseId);
+                  setClassId(matching[0]?.id ?? '');
+                }}
+                required
+                className="w-full h-10 px-3 rounded-md border border-slate-300 bg-white text-sm text-slate-800"
+              >
+                <option value="">Seleccionar curso...</option>
+                {courses.map((cr) => (
+                  <option key={cr.id} value={cr.id}>
+                    {cr.name} — {formatCurrencyMT(cr.monthlyTuitionFee)}/mês
+                  </option>
+                ))}
+              </select>
+            </div>
             <div>
               <label className="block text-sm font-medium text-slate-700 mb-1">Turma</label>
               <select
@@ -382,11 +445,13 @@ export function WamirStudentsPage(): JSX.Element {
                 className="w-full h-10 px-3 rounded-md border border-slate-300 bg-white text-sm text-slate-800"
               >
                 <option value="">Seleccionar turma...</option>
-                {classes.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.name} ({c.academicYear}) — {formatCurrencyMT(c.monthlyTuitionFee)}
-                  </option>
-                ))}
+                {classes
+                  .filter((c) => !courseId || c.courseId === courseId)
+                  .map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.name}{c.shift ? ` (${c.shift})` : ''} — {c.academicYear}
+                    </option>
+                  ))}
               </select>
             </div>
           </div>
@@ -473,7 +538,8 @@ export function WamirStudentsPage(): JSX.Element {
           <div className="space-y-4 text-sm">
             <div className="p-3 rounded-md bg-slate-50 border border-slate-200 grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
               <div><strong>Código:</strong> {historyStudent.studentCode}</div>
-              <div><strong>Turma:</strong> {historyStudent.schoolClass.name}</div>
+              <div><strong>Curso:</strong> {historyStudent.schoolClass.course?.name ?? '—'}</div>
+              <div><strong>Turma:</strong> {historyStudent.schoolClass.name}{historyStudent.schoolClass.shift ? ` (${historyStudent.schoolClass.shift})` : ''}</div>
               <div><strong>Encarregado:</strong> {historyStudent.guardianName}</div>
               <div><strong>Contacto:</strong> {historyStudent.guardianPhone}</div>
               <div className="sm:col-span-2 flex flex-wrap items-center gap-3 pt-1">
@@ -585,13 +651,34 @@ export function WamirStudentsPage(): JSX.Element {
           <Input label="Nome Completo" placeholder="Ex.: Ana Mucavel" value={editFullName} onChange={(e) => setEditFullName(e.target.value)} required />
           <Input label="Encarregado de Educação" placeholder="Ex.: Carlos Mucavel" value={editGuardianName} onChange={(e) => setEditGuardianName(e.target.value)} required />
           <Input label="Contacto Telefónico" placeholder="Ex.: 84 123 4567" value={editGuardianPhone} onChange={(e) => setEditGuardianPhone(e.target.value)} required />
-          <div>
-            <label className="block text-sm font-medium text-slate-700 mb-1">Turma</label>
-            <select value={editClassId} onChange={(e) => setEditClassId(e.target.value)} className="w-full h-10 px-3 rounded-md border border-slate-300 bg-white text-sm">
-              {classes.map((c) => (
-                <option key={c.id} value={c.id}>{c.name} ({c.academicYear})</option>
-              ))}
-            </select>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div>
+              <label className="block text-sm font-medium text-slate-700 mb-1">Curso</label>
+              <select
+                value={editCourseId}
+                onChange={(e) => {
+                  const nextCourseId = e.target.value;
+                  setEditCourseId(nextCourseId);
+                  const matching = classes.filter((c) => c.courseId === nextCourseId);
+                  setEditClassId(matching[0]?.id ?? '');
+                }}
+                className="w-full h-10 px-3 rounded-md border border-slate-300 bg-white text-sm"
+              >
+                {courses.map((cr) => (
+                  <option key={cr.id} value={cr.id}>{cr.name}</option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="block text-sm font-medium text-slate-700 mb-1">Turma</label>
+              <select value={editClassId} onChange={(e) => setEditClassId(e.target.value)} className="w-full h-10 px-3 rounded-md border border-slate-300 bg-white text-sm">
+                {classes
+                  .filter((c) => !editCourseId || c.courseId === editCourseId)
+                  .map((c) => (
+                    <option key={c.id} value={c.id}>{c.name}{c.shift ? ` (${c.shift})` : ''} ({c.academicYear})</option>
+                  ))}
+              </select>
+            </div>
           </div>
           <div className="flex justify-end gap-2">
             <Button variant="secondary" onClick={() => setEditingStudent(null)}>Cancelar</Button>

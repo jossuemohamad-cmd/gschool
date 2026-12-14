@@ -11,7 +11,12 @@ import { Modal } from '../../components/ui/Modal';
 import { ApiError, apiFetch, downloadAuthenticatedFile } from '../../lib/api';
 import type { BadgeVariant } from '../../types/common';
 import { formatCurrencyMT, formatDateMZ } from '../../utils/formatters';
-import type { WamirClassItem, WamirTuitionItem, WamirTuitionStatus } from './wamir.types';
+import type {
+  WamirClassItem,
+  WamirCourseItem,
+  WamirTuitionItem,
+  WamirTuitionStatus,
+} from './wamir.types';
 
 const STATUS_BADGE: Record<WamirTuitionStatus, { label: string; variant: BadgeVariant }> = {
   PAID: { label: 'Pago', variant: 'success' },
@@ -22,12 +27,21 @@ const STATUS_BADGE: Record<WamirTuitionStatus, { label: string; variant: BadgeVa
 
 export function WamirTuitionPage(): JSX.Element {
   const queryClient = useQueryClient();
+  const [courseModalOpen, setCourseModalOpen] = useState(false);
+  const [editingCourse, setEditingCourse] = useState<WamirCourseItem | null>(null);
+  const [courseName, setCourseName] = useState('');
+  const [courseFee, setCourseFee] = useState('1550.00');
+  const [courseDuration, setCourseDuration] = useState('');
+
   const [classModalOpen, setClassModalOpen] = useState(false);
   const [editingClass, setEditingClass] = useState<WamirClassItem | null>(null);
+  const [selectedCourseId, setSelectedCourseId] = useState('');
   const [className, setClassName] = useState('');
+  const [classShift, setClassShift] = useState('Manhã');
   const [academicYear, setAcademicYear] = useState(String(new Date().getFullYear()));
-  const [monthlyFee, setMonthlyFee] = useState('3500.00');
+  const [monthlyFee, setMonthlyFee] = useState('');
   const [refMonth, setRefMonth] = useState(new Date().toISOString().slice(0, 7));
+  const [filterCourseId, setFilterCourseId] = useState('');
   const [filterClassId, setFilterClassId] = useState('');
   const [filterStatus, setFilterStatus] = useState<WamirTuitionStatus | ''>('');
   const [confirmAction, setConfirmAction] = useState<{
@@ -37,19 +51,57 @@ export function WamirTuitionPage(): JSX.Element {
   const [payMethod, setPayMethod] = useState('Numerário');
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
+  const { data: courses = [] } = useQuery({
+    queryKey: ['wamir', 'courses'],
+    queryFn: () => apiFetch<WamirCourseItem[]>('/wamir/courses'),
+  });
+
   const { data: classes = [] } = useQuery({
     queryKey: ['wamir', 'classes'],
     queryFn: () => apiFetch<WamirClassItem[]>('/wamir/classes'),
   });
 
   const { data: tuitions = [] } = useQuery({
-    queryKey: ['wamir', 'tuitions', refMonth, filterClassId, filterStatus],
+    queryKey: ['wamir', 'tuitions', refMonth, filterCourseId, filterClassId, filterStatus],
     queryFn: () => {
       const params = new URLSearchParams();
       if (refMonth) params.set('referenceMonth', refMonth);
+      if (filterCourseId) params.set('courseId', filterCourseId);
       if (filterClassId) params.set('classId', filterClassId);
       if (filterStatus) params.set('status', filterStatus);
       return apiFetch<WamirTuitionItem[]>(`/wamir/tuition?${params.toString()}`);
+    },
+  });
+
+  const saveCourseMutation = useMutation({
+    mutationFn: () =>
+      editingCourse
+        ? apiFetch(`/wamir/courses/${editingCourse.id}`, {
+            method: 'PATCH',
+            body: JSON.stringify({
+              name: courseName,
+              monthlyTuitionFee: courseFee,
+              durationMonths: courseDuration ? Number.parseInt(courseDuration, 10) : null,
+            }),
+          })
+        : apiFetch('/wamir/courses', {
+            method: 'POST',
+            body: JSON.stringify({
+              name: courseName,
+              monthlyTuitionFee: courseFee,
+              durationMonths: courseDuration ? Number.parseInt(courseDuration, 10) : undefined,
+            }),
+          }),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ['wamir'] });
+      setCourseModalOpen(false);
+      setEditingCourse(null);
+      setCourseName('');
+      setCourseDuration('');
+      setErrorMsg(null);
+    },
+    onError: (err) => {
+      if (err instanceof ApiError) setErrorMsg(err.message);
     },
   });
 
@@ -58,15 +110,18 @@ export function WamirTuitionPage(): JSX.Element {
       apiFetch('/wamir/classes', {
         method: 'POST',
         body: JSON.stringify({
+          courseId: selectedCourseId,
           name: className,
+          shift: classShift || undefined,
           academicYear: Number.parseInt(academicYear, 10),
-          monthlyTuitionFee: monthlyFee,
+          monthlyTuitionFee: monthlyFee || undefined,
         }),
       }),
     onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: ['wamir', 'classes'] });
+      void queryClient.invalidateQueries({ queryKey: ['wamir'] });
       setClassModalOpen(false);
       setClassName('');
+      setMonthlyFee('');
       setErrorMsg(null);
     },
     onError: (err) => {
@@ -79,9 +134,11 @@ export function WamirTuitionPage(): JSX.Element {
       apiFetch(`/wamir/classes/${editingClass!.id}`, {
         method: 'PATCH',
         body: JSON.stringify({
+          courseId: selectedCourseId,
           name: className,
+          shift: classShift || null,
           academicYear: Number.parseInt(academicYear, 10),
-          monthlyTuitionFee: monthlyFee,
+          monthlyTuitionFee: monthlyFee || undefined,
         }),
       }),
     onSuccess: () => {
@@ -146,7 +203,13 @@ export function WamirTuitionPage(): JSX.Element {
 
   const columns: Array<ColumnDef<WamirTuitionItem>> = [
     { key: 'student', header: 'Aluno', render: (t) => `${t.student.studentCode} — ${t.student.fullName}` },
-    { key: 'class', header: 'Turma', render: (t) => t.student.schoolClass.name },
+    { key: 'course', header: 'Curso', render: (t) => t.student.schoolClass.course?.name ?? '—' },
+    {
+      key: 'class',
+      header: 'Turma',
+      render: (t) =>
+        `${t.student.schoolClass.name}${t.student.schoolClass.shift ? ` (${t.student.schoolClass.shift})` : ''}`,
+    },
     { key: 'month', header: 'Mês', render: (t) => t.referenceMonth },
     { key: 'due', header: 'Vencimento', render: (t) => formatDateMZ(t.dueDate) },
     {
@@ -241,19 +304,37 @@ export function WamirTuitionPage(): JSX.Element {
     <div className="space-y-4">
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
         <div>
-          <h2 className="text-base font-semibold text-slate-900">Turmas &amp; Propinas</h2>
+          <h2 className="text-base font-semibold text-slate-900">Cursos, Turmas &amp; Propinas</h2>
           <p className="text-xs text-slate-500">
-            {classes.length} turma(s) registada(s). A cobrança exige Caixa Diário aberto.
+            {courses.length} curso(s) e {classes.length} turma(s) registada(s). A cobrança exige Caixa Diário aberto.
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
           <Button
             variant="secondary"
             onClick={() => {
+              setEditingCourse(null);
+              setCourseName('');
+              setCourseFee('1550.00');
+              setCourseDuration('');
+              setErrorMsg(null);
+              setCourseModalOpen(true);
+            }}
+          >
+            <Plus className="w-4 h-4" strokeWidth={1.75} />
+            <span>Novo Curso</span>
+          </Button>
+          <Button
+            variant="secondary"
+            onClick={() => {
+              const firstCourse = courses[0];
               setEditingClass(null);
+              setSelectedCourseId(firstCourse?.id ?? '');
               setClassName('');
+              setClassShift('Manhã');
               setAcademicYear(String(new Date().getFullYear()));
-              setMonthlyFee('1550.00');
+              setMonthlyFee(firstCourse?.monthlyTuitionFee ?? '');
+              setErrorMsg(null);
               setClassModalOpen(true);
             }}
           >
@@ -272,37 +353,79 @@ export function WamirTuitionPage(): JSX.Element {
         </div>
       ) : null}
 
-      <div className="bg-white border border-slate-200 rounded-lg p-4 shadow-sm">
-        <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-500 mb-3">
-          Cursos &amp; Turmas ({classes.length})
-        </h3>
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
-          {classes.map((c) => (
-            <div
-              key={c.id}
-              className="flex items-center justify-between gap-2 px-3 py-2 rounded-md border border-slate-200 bg-slate-50 text-xs"
-            >
-              <div className="min-w-0">
-                <p className="font-medium text-slate-800 truncate">{c.name}</p>
-                <p className="text-slate-500 tabular-nums">
-                  {formatCurrencyMT(c.monthlyTuitionFee)}/mês • {c.academicYear}
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => {
-                  setEditingClass(c);
-                  setClassName(c.name);
-                  setAcademicYear(String(c.academicYear));
-                  setMonthlyFee(c.monthlyTuitionFee);
-                }}
-                className="p-1.5 text-slate-500 hover:text-blue-900 rounded"
-                title="Editar curso/turma"
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        <div className="bg-white border border-slate-200 rounded-lg p-4 shadow-sm">
+          <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-500 mb-3">
+            Cursos ({courses.length})
+          </h3>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+            {courses.map((course) => (
+              <div
+                key={course.id}
+                className="flex items-center justify-between gap-2 px-3 py-2 rounded-md border border-slate-200 bg-slate-50 text-xs"
               >
-                <Pencil className="w-3.5 h-3.5" strokeWidth={1.75} />
-              </button>
-            </div>
-          ))}
+                <div className="min-w-0">
+                  <p className="font-medium text-slate-800 truncate">{course.name}</p>
+                  <p className="text-slate-500 tabular-nums">
+                    {formatCurrencyMT(course.monthlyTuitionFee)}/mês • {course._count?.classes ?? 0} turma(s)
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEditingCourse(course);
+                    setCourseName(course.name);
+                    setCourseFee(course.monthlyTuitionFee);
+                    setCourseDuration(course.durationMonths ? String(course.durationMonths) : '');
+                    setErrorMsg(null);
+                  }}
+                  className="p-1.5 text-slate-500 hover:text-blue-900 rounded hover:bg-slate-200 shrink-0"
+                  title="Editar curso"
+                >
+                  <Pencil className="w-3.5 h-3.5" strokeWidth={1.75} />
+                </button>
+              </div>
+            ))}
+          </div>
+        </div>
+
+        <div className="bg-white border border-slate-200 rounded-lg p-4 shadow-sm">
+          <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-500 mb-3">
+            Turmas ({classes.length})
+          </h3>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+            {classes.map((c) => (
+              <div
+                key={c.id}
+                className="flex items-center justify-between gap-2 px-3 py-2 rounded-md border border-slate-200 bg-slate-50 text-xs"
+              >
+                <div className="min-w-0">
+                  <p className="font-medium text-slate-800 truncate">
+                    {c.course?.name ?? 'Curso'} — {c.name}
+                  </p>
+                  <p className="text-slate-500 tabular-nums">
+                    {c.shift ? `${c.shift} • ` : ''}{c.academicYear} • {formatCurrencyMT(c.monthlyTuitionFee)}/mês
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEditingClass(c);
+                    setSelectedCourseId(c.courseId);
+                    setClassName(c.name);
+                    setClassShift(c.shift ?? 'Manhã');
+                    setAcademicYear(String(c.academicYear));
+                    setMonthlyFee(c.monthlyTuitionFee);
+                    setErrorMsg(null);
+                  }}
+                  className="p-1.5 text-slate-500 hover:text-blue-900 rounded hover:bg-slate-200 shrink-0"
+                  title="Editar turma"
+                >
+                  <Pencil className="w-3.5 h-3.5" strokeWidth={1.75} />
+                </button>
+              </div>
+            ))}
+          </div>
         </div>
       </div>
 
@@ -320,17 +443,35 @@ export function WamirTuitionPage(): JSX.Element {
               aria-label="Filtrar por mês"
             />
             <select
+              value={filterCourseId}
+              onChange={(e) => {
+                setFilterCourseId(e.target.value);
+                setFilterClassId('');
+              }}
+              className="h-10 px-3 rounded-md border border-slate-300 text-sm bg-white"
+              aria-label="Filtrar por curso"
+            >
+              <option value="">Todos os Cursos</option>
+              {courses.map((course) => (
+                <option key={course.id} value={course.id}>
+                  {course.name}
+                </option>
+              ))}
+            </select>
+            <select
               value={filterClassId}
               onChange={(e) => setFilterClassId(e.target.value)}
               className="h-10 px-3 rounded-md border border-slate-300 text-sm bg-white"
               aria-label="Filtrar por turma"
             >
               <option value="">Todas as Turmas</option>
-              {classes.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.name} ({c.academicYear})
-                </option>
-              ))}
+              {classes
+                .filter((c) => !filterCourseId || c.courseId === filterCourseId)
+                .map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.course?.name ?? 'Curso'} — {c.name} ({c.academicYear})
+                  </option>
+                ))}
             </select>
             <select
               value={filterStatus}
@@ -349,12 +490,77 @@ export function WamirTuitionPage(): JSX.Element {
       />
 
       <Modal
+        open={courseModalOpen || Boolean(editingCourse)}
+        onClose={() => {
+          setCourseModalOpen(false);
+          setEditingCourse(null);
+          setErrorMsg(null);
+        }}
+        title={editingCourse ? 'Editar Curso' : 'Criar Novo Curso'}
+      >
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            saveCourseMutation.mutate();
+          }}
+          className="space-y-4"
+        >
+          <Input
+            label="Nome do Curso"
+            placeholder="Ex.: Informática"
+            value={courseName}
+            onChange={(e) => setCourseName(e.target.value)}
+            required
+          />
+          <Input
+            label="Propina Mensal Padrão (MT)"
+            type="number"
+            step="0.01"
+            placeholder="Ex.: 1550.00"
+            value={courseFee}
+            onChange={(e) => setCourseFee(e.target.value)}
+            required
+          />
+          <Input
+            label="Duração em Meses (Opcional)"
+            type="number"
+            min={1}
+            max={120}
+            placeholder="Ex.: 6"
+            value={courseDuration}
+            onChange={(e) => setCourseDuration(e.target.value)}
+          />
+          {errorMsg ? (
+            <div className="p-2.5 rounded-md bg-red-50 border border-red-200 text-xs text-red-700">
+              {errorMsg}
+            </div>
+          ) : null}
+          <div className="flex justify-end gap-2">
+            <Button
+              variant="secondary"
+              onClick={() => {
+                setCourseModalOpen(false);
+                setEditingCourse(null);
+                setErrorMsg(null);
+              }}
+            >
+              Cancelar
+            </Button>
+            <Button type="submit" disabled={saveCourseMutation.isPending}>
+              Guardar Curso
+            </Button>
+          </div>
+        </form>
+      </Modal>
+
+      <Modal
         open={classModalOpen || Boolean(editingClass)}
         onClose={() => {
           setClassModalOpen(false);
           setEditingClass(null);
+          setErrorMsg(null);
         }}
-        title={editingClass ? `Editar Curso / Turma` : 'Criar Turma'}
+        title={editingClass ? 'Editar Turma' : 'Criar Nova Turma'}
       >
         <form
           onSubmit={(e) => {
@@ -367,30 +573,68 @@ export function WamirTuitionPage(): JSX.Element {
           }}
           className="space-y-4"
         >
-          <Input
-            label="Nome da Turma (ex.: 1ª Classe A)"
-            placeholder="Ex.: 1ª Classe A"
-            value={className}
-            onChange={(e) => setClassName(e.target.value)}
-            required
-          />
-          <Input
-            label="Ano Lectivo"
-            type="number"
-            placeholder="Ex.: 2026"
-            value={academicYear}
-            onChange={(e) => setAcademicYear(e.target.value)}
-            required
-          />
-          <Input
-            label="Propina Mensal (MT)"
-            type="number"
-            step="0.01"
-            placeholder="Ex.: 3500.00"
-            value={monthlyFee}
-            onChange={(e) => setMonthlyFee(e.target.value)}
-            required
-          />
+          <div>
+            <label className="block text-sm font-medium text-slate-700 mb-1">Curso</label>
+            <select
+              value={selectedCourseId}
+              onChange={(e) => {
+                const nextCourseId = e.target.value;
+                setSelectedCourseId(nextCourseId);
+                const found = courses.find((cr) => cr.id === nextCourseId);
+                if (found && !editingClass) {
+                  setMonthlyFee(found.monthlyTuitionFee);
+                }
+              }}
+              required
+              className="w-full h-10 px-3 rounded-md border border-slate-300 bg-white text-sm"
+            >
+              <option value="">Seleccionar curso...</option>
+              {courses.map((cr) => (
+                <option key={cr.id} value={cr.id}>
+                  {cr.name} ({formatCurrencyMT(cr.monthlyTuitionFee)}/mês)
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <Input
+              label="Nome da Turma (ex.: Turma A)"
+              placeholder="Ex.: Turma A"
+              value={className}
+              onChange={(e) => setClassName(e.target.value)}
+              required
+            />
+            <div>
+              <label className="block text-sm font-medium text-slate-700 mb-1">Turno</label>
+              <select
+                value={classShift}
+                onChange={(e) => setClassShift(e.target.value)}
+                className="w-full h-10 px-3 rounded-md border border-slate-300 bg-white text-sm"
+              >
+                <option value="Manhã">Manhã</option>
+                <option value="Tarde">Tarde</option>
+                <option value="Noite">Noite</option>
+              </select>
+            </div>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <Input
+              label="Ano Lectivo"
+              type="number"
+              placeholder="Ex.: 2026"
+              value={academicYear}
+              onChange={(e) => setAcademicYear(e.target.value)}
+              required
+            />
+            <Input
+              label="Propina Mensal (MT) — herdada do curso"
+              type="number"
+              step="0.01"
+              placeholder="Herdada do curso"
+              value={monthlyFee}
+              onChange={(e) => setMonthlyFee(e.target.value)}
+            />
+          </div>
           {errorMsg ? (
             <div className="p-2.5 rounded-md bg-red-50 border border-red-200 text-xs text-red-700">
               {errorMsg}

@@ -40,6 +40,7 @@ model Organization {
   userRoles               UserOrganizationRole[]
   auditLogs               AuditLog[]
   alerts                  Alert[]
+  wamirCourses            WamirCourse[]
   wamirClasses            WamirClass[]
   wamirStudents           WamirStudent[]
   wamirTuitions           WamirTuition[]
@@ -170,18 +171,39 @@ enum WamirTransactionCategory {
   OUTROS
 }
 
-model WamirClass {
+model WamirCourse {
   id                String   @id @default(uuid())
   organizationId    String   @map("organization_id")
   name              String
+  monthlyTuitionFee Decimal  @map("monthly_tuition_fee") @db.Decimal(15, 2)
+  durationMonths    Int?     @map("duration_months")
+  active            Boolean  @default(true)
+  createdAt         DateTime @default(now()) @map("created_at")
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  classes      WamirClass[]
+
+  @@unique([organizationId, name])
+  @@index([organizationId])
+  @@map("wamir_courses")
+}
+
+model WamirClass {
+  id                String   @id @default(uuid())
+  organizationId    String   @map("organization_id")
+  courseId          String   @map("course_id")
+  name              String
+  shift             String?
   academicYear      Int      @map("academic_year")
   monthlyTuitionFee Decimal  @map("monthly_tuition_fee") @db.Decimal(15, 2)
   createdAt         DateTime @default(now()) @map("created_at")
 
   organization Organization   @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  course       WamirCourse    @relation(fields: [courseId], references: [id], onDelete: Restrict)
   students     WamirStudent[]
 
   @@index([organizationId])
+  @@index([organizationId, courseId])
   @@map("wamir_classes")
 }
 

@@ -19,11 +19,13 @@ export class WamirStudentsService {
 
   async findAll(
     organizationId: string,
-    filters: { search?: string; classId?: string },
+    filters: { search?: string; classId?: string; courseId?: string },
   ) {
     const where: Prisma.WamirStudentWhereInput = { organizationId };
     if (filters.classId) {
       where.classId = filters.classId;
+    } else if (filters.courseId) {
+      where.schoolClass = { courseId: filters.courseId };
     }
     if (filters.search?.trim()) {
       const q = filters.search.trim();
@@ -38,7 +40,7 @@ export class WamirStudentsService {
       where,
       orderBy: { createdAt: 'desc' },
       include: {
-        schoolClass: true,
+        schoolClass: { include: { course: true } },
       },
     });
   }
@@ -47,7 +49,7 @@ export class WamirStudentsService {
     const student = await this.prisma.wamirStudent.findFirst({
       where: { id, organizationId },
       include: {
-        schoolClass: true,
+        schoolClass: { include: { course: true } },
         tuitions: { orderBy: { referenceMonth: 'desc' } },
         transactions: { orderBy: { createdAt: 'desc' } },
       },
@@ -77,7 +79,7 @@ export class WamirStudentsService {
       },
       orderBy: { fullName: 'asc' },
       include: {
-        schoolClass: true,
+        schoolClass: { include: { course: true } },
         tuitions: { orderBy: { referenceMonth: 'desc' } },
         transactions: { orderBy: { createdAt: 'desc' } },
       },
@@ -150,7 +152,7 @@ export class WamirStudentsService {
         classId: schoolClass.id,
         enrollmentFeePaid: payNow,
       },
-      include: { schoolClass: true },
+      include: { schoolClass: { include: { course: true } } },
     });
 
     let enrollmentTransaction = null;
@@ -233,7 +235,7 @@ export class WamirStudentsService {
         classId: dto.classId,
         status: dto.status,
       },
-      include: { schoolClass: true },
+      include: { schoolClass: { include: { course: true } } },
     });
   }
 }

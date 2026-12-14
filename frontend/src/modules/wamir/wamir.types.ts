@@ -5,11 +5,23 @@ export type WamirCashRegisterStatus = 'OPEN' | 'CLOSED';
 export type WamirTransactionType = 'INCOME' | 'EXPENSE';
 export type WamirTransactionCategory = 'INSCRICAO' | 'PROPINA' | 'MATERIAL' | 'OUTROS';
 
-export interface WamirClassItem {
+export interface WamirCourseItem {
   id: string;
   name: string;
+  monthlyTuitionFee: string;
+  durationMonths: number | null;
+  active: boolean;
+  _count?: { classes: number };
+}
+
+export interface WamirClassItem {
+  id: string;
+  courseId: string;
+  name: string;
+  shift: string | null;
   academicYear: number;
   monthlyTuitionFee: string;
+  course?: WamirCourseItem;
   _count?: { students: number };
 }
 

@@ -197,7 +197,7 @@ export class WamirTreasuryService {
       where: { id: transactionId, organizationId },
       include: {
         student: {
-          include: { schoolClass: true },
+          include: { schoolClass: { include: { course: true } } },
         },
       },
     });
@@ -215,7 +215,7 @@ export class WamirTreasuryService {
           <p><strong>Data:</strong> ${this.exportService.formatDateMZ(tx.createdAt)}</p>
           <p><strong>Tipo:</strong> ${tx.type === 'INCOME' ? 'Entrada (Receita)' : 'Saída (Despesa)'}</p>
           <p><strong>Categoria:</strong> ${tx.category}</p>
-          ${tx.student ? `<p><strong>Aluno:</strong> ${tx.student.fullName} (${tx.student.studentCode}) — Turma: ${tx.student.schoolClass.name}</p>` : ''}
+          ${tx.student ? `<p><strong>Aluno:</strong> ${tx.student.fullName} (${tx.student.studentCode}) — Curso: ${tx.student.schoolClass.course.name} | Turma: ${tx.student.schoolClass.name}</p>` : ''}
           <p><strong>Descrição:</strong> ${tx.description}</p>
           <p><strong>Método de Pagamento:</strong> ${tx.paymentMethod}</p>
           <p style="font-size:15px; margin-top:12px;"><strong>Valor Total:</strong> ${this.exportService.formatCurrencyMT(tx.amount.toString())}</p>
@@ -270,8 +270,9 @@ export class WamirTreasuryService {
     if (reportType === 'by-class') {
       const classes = await this.prisma.wamirClass.findMany({
         where: { organizationId },
-        orderBy: [{ academicYear: 'desc' }, { name: 'asc' }],
+        orderBy: [{ academicYear: 'desc' }, { course: { name: 'asc' } }, { name: 'asc' }],
         include: {
+          course: true,
           students: {
             include: {
               tuitions: true,
@@ -307,7 +308,7 @@ export class WamirTreasuryService {
         }
 
         return {
-          turma: `${cls.name} (${cls.academicYear})`,
+          turma: `${cls.course.name} — ${cls.name}${cls.shift ? ` (${cls.shift})` : ''} (${cls.academicYear})`,
           alunos: cls.students.length,
           mensalidade: Number(cls.monthlyTuitionFee),
           mensalidadeFormatted: this.exportService.formatCurrencyMT(cls.monthlyTuitionFee.toString()),

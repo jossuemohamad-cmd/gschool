@@ -145,16 +145,38 @@ async function main(): Promise<void> {
   ];
 
   for (const course of wamirCourses) {
-    const exists = await prisma.wamirClass.findFirst({
-      where: { organizationId: wamir.id, name: course.name, academicYear: 2026 },
+    const savedCourse = await prisma.wamirCourse.upsert({
+      where: {
+        organizationId_name: {
+          organizationId: wamir.id,
+          name: course.name,
+        },
+      },
+      update: {},
+      create: {
+        organizationId: wamir.id,
+        name: course.name,
+        monthlyTuitionFee: new Prisma.Decimal(course.monthlyTuitionFee),
+      },
     });
-    if (!exists) {
+
+    const classExists = await prisma.wamirClass.findFirst({
+      where: {
+        organizationId: wamir.id,
+        courseId: savedCourse.id,
+        academicYear: 2026,
+      },
+    });
+
+    if (!classExists) {
       await prisma.wamirClass.create({
         data: {
           organizationId: wamir.id,
-          name: course.name,
+          courseId: savedCourse.id,
+          name: 'Turma A',
+          shift: 'Manhã',
           academicYear: 2026,
-          monthlyTuitionFee: new Prisma.Decimal(course.monthlyTuitionFee),
+          monthlyTuitionFee: savedCourse.monthlyTuitionFee,
         },
       });
     }

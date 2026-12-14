@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, Patch, Post } from '@nestjs/common';
+import { Body, Controller, Get, Param, Patch, Post, Query } from '@nestjs/common';
 import { Auditable } from '../../../core/audit/audit.interceptor';
 import { CurrentOrg } from '../../../core/organizations/decorators/current-org.decorator';
 import { Roles } from '../../../core/organizations/guards/roles.guard';
@@ -10,8 +10,11 @@ export class WamirClassesController {
   constructor(private readonly classesService: WamirClassesService) {}
 
   @Get()
-  findAll(@CurrentOrg() organizationId: string) {
-    return this.classesService.findAll(organizationId);
+  findAll(
+    @CurrentOrg() organizationId: string,
+    @Query('courseId') courseId?: string,
+  ) {
+    return this.classesService.findAll(organizationId, courseId);
   }
 
   @Post()
