@@ -47,7 +47,7 @@ export class RolesGuard implements CanActivate {
       where: {
         userId: user.sub,
         organizationId: request.organizationId,
-        roleCode: { in: requiredRoles },
+        roleCode: { in: [...requiredRoles, 'DIRECTOR_EXECUTIVO'] },
       },
     });
 
