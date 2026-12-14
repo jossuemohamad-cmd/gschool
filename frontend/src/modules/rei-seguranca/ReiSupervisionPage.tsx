@@ -131,7 +131,27 @@ export function ReiSupervisionPage(): JSX.Element {
     { key: 'post', header: 'Posto', render: (v) => v.post.name },
     { key: 'sup', header: 'Supervisor', render: (v) => `${v.supervisor.employeeCode} — ${v.supervisor.fullName}` },
     { key: 'notes', header: 'Relatório', render: (v) => v.notes },
-    { key: 'photos', header: 'Evidências', render: (v) => `${v.photosUrls?.length ?? 0} foto(s)` },
+    {
+      key: 'photos',
+      header: 'Evidências',
+      render: (v) =>
+        v.photosUrls && v.photosUrls.length > 0 ? (
+          <div className="flex flex-wrap gap-2">
+            {v.photosUrls.map((url, idx) => (
+              <button
+                key={url}
+                type="button"
+                onClick={() => void downloadAuthenticatedFile(url)}
+                className="text-xs font-medium text-blue-900 hover:underline"
+              >
+                Foto {idx + 1}
+              </button>
+            ))}
+          </div>
+        ) : (
+          <span className="text-xs text-slate-400">Sem fotos</span>
+        ),
+    },
   ];
 
   const incColumns: Array<ColumnDef<IncidentItem>> = [

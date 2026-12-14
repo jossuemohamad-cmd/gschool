@@ -62,13 +62,22 @@ export function ReiAssetsPage(): JSX.Element {
     mutationFn: () =>
       apiFetch('/rei/assets', {
         method: 'POST',
-        body: JSON.stringify({ category, code, description, branchId }),
+        body: JSON.stringify({
+          category,
+          code,
+          description,
+          branchId,
+          assignedEmployeeId: editEmployeeId || undefined,
+          assignedPostId: editPostId || undefined,
+        }),
       }),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ['rei', 'assets'] });
       setModalOpen(false);
       setCode('');
       setDescription('');
+      setEditEmployeeId('');
+      setEditPostId('');
     },
   });
 

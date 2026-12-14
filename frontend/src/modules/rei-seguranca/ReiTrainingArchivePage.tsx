@@ -16,6 +16,7 @@ interface TrainingItem {
   courseName: string;
   completionDate: string;
   grade: string | null;
+  certificateUrl?: string | null;
   employee: { employeeCode: string; fullName: string };
 }
 
@@ -37,6 +38,7 @@ export function ReiTrainingArchivePage(): JSX.Element {
   const [courseName, setCourseName] = useState('');
   const [completionDate, setCompletionDate] = useState('');
   const [grade, setGrade] = useState('');
+  const [certFile, setCertFile] = useState<File | null>(null);
 
   // Document
   const [docTitle, setDocTitle] = useState('');
@@ -60,20 +62,35 @@ export function ReiTrainingArchivePage(): JSX.Element {
   });
 
   const trMutation = useMutation({
-    mutationFn: () =>
-      apiFetch('/rei/training', {
+    mutationFn: async () => {
+      let certificateUrl: string | undefined;
+      if (certFile) {
+        const fd = new FormData();
+        fd.append('file', certFile);
+        const uploaded = await apiFetch<{ url: string }>('/storage/upload?folder=certificados', {
+          method: 'POST',
+          body: fd,
+        });
+        certificateUrl = uploaded.url;
+      }
+
+      return apiFetch('/rei/training', {
         method: 'POST',
         body: JSON.stringify({
           employeeId,
           courseName,
           completionDate,
           grade: grade || undefined,
+          certificateUrl,
         }),
-      }),
+      });
+    },
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ['rei', 'training'] });
       setTrModalOpen(false);
       setCourseName('');
+      setGrade('');
+      setCertFile(null);
     },
   });
 
@@ -110,6 +127,22 @@ export function ReiTrainingArchivePage(): JSX.Element {
     { key: 'course', header: 'Curso / Formação', render: (t) => t.courseName },
     { key: 'date', header: 'Conclusão', render: (t) => formatDateMZ(t.completionDate) },
     { key: 'grade', header: 'Avaliação', render: (t) => t.grade ?? '—' },
+    {
+      key: 'cert',
+      header: 'Certificado',
+      render: (t) =>
+        t.certificateUrl ? (
+          <button
+            type="button"
+            onClick={() => void downloadAuthenticatedFile(t.certificateUrl!)}
+            className="text-xs font-medium text-blue-900 hover:underline"
+          >
+            Abrir PDF
+          </button>
+        ) : (
+          <span className="text-xs text-slate-400">—</span>
+        ),
+    },
   ];
 
   const docColumns: Array<ColumnDef<CompanyDocumentItem>> = [
@@ -189,6 +222,7 @@ export function ReiTrainingArchivePage(): JSX.Element {
           <Input label="Nome do Curso" placeholder="Ex.: Segurança Bancária e Controlo de Acessos" value={courseName} onChange={(e) => setCourseName(e.target.value)} required />
           <Input label="Data de Conclusão" type="date" value={completionDate} onChange={(e) => setCompletionDate(e.target.value)} required />
           <Input label="Avaliação / Nota (Opcional)" placeholder="Ex.: Aprovado (18 valores)" value={grade} onChange={(e) => setGrade(e.target.value)} />
+          <FileUploadPreview label="Certificado (Opcional)" value={certFile} onChange={setCertFile} />
           <div className="flex justify-end gap-2">
             <Button variant="secondary" onClick={() => setTrModalOpen(false)}>Cancelar</Button>
             <Button type="submit" disabled={trMutation.isPending}>Guardar</Button>

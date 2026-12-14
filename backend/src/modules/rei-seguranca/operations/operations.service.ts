@@ -129,6 +129,15 @@ export class ReiOperationsService {
     if (!post) throw new NotFoundException('Posto de segurança não encontrado.');
     if (!employee) throw new NotFoundException('Vigilante não encontrado.');
 
+    if (dto.substituteEmployeeId) {
+      const sub = await this.prisma.reiEmployee.findFirst({
+        where: { id: dto.substituteEmployeeId, organizationId },
+      });
+      if (!sub) {
+        throw new NotFoundException('Vigilante substituto não encontrado nesta instituição.');
+      }
+    }
+
     return this.prisma.reiScheduleAttendance.create({
       data: {
         organizationId,

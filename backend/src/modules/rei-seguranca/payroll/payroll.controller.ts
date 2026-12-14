@@ -6,6 +6,7 @@ import {
   Injectable,
   NotFoundException,
   Param,
+  Patch,
   Post,
   Query,
   Res,
@@ -16,7 +17,7 @@ import {
   ReiEmployeeStatus,
   ReiPayrollStatus,
 } from '@prisma/client';
-import { IsOptional, IsString, Matches } from 'class-validator';
+import { IsNumberString, IsOptional, IsString, Matches } from 'class-validator';
 import type { Response } from 'express';
 import { Auditable } from '../../../core/audit/audit.interceptor';
 import { DocumentsExportService } from '../../../core/documents-export/documents-export.service';
@@ -32,6 +33,16 @@ export class ProcessPayrollDto {
   @IsOptional()
   @IsString({ message: 'ID de delegação inválido.' })
   branchId?: string;
+}
+
+export class AdjustPayrollDto {
+  @IsOptional()
+  @IsNumberString({}, { message: 'O valor dos bónus deve ser numérico.' })
+  bonuses?: string;
+
+  @IsOptional()
+  @IsNumberString({}, { message: 'O valor dos descontos deve ser numérico.' })
+  deductions?: string;
 }
 
 @Injectable()
@@ -109,6 +120,34 @@ export class ReiPayrollService {
     return { processedCount };
   }
 
+  async adjustPayroll(organizationId: string, id: string, dto: AdjustPayrollDto) {
+    const payroll = await this.prisma.reiPayroll.findFirst({
+      where: { id, organizationId },
+    });
+    if (!payroll) throw new NotFoundException('Folha salarial não encontrada.');
+    if (payroll.status === ReiPayrollStatus.PAID) {
+      throw new BadRequestException('Não é possível ajustar um vencimento já pago.');
+    }
+
+    const bonuses =
+      dto.bonuses !== undefined ? new Prisma.Decimal(dto.bonuses) : new Prisma.Decimal(payroll.bonuses);
+    const deductions =
+      dto.deductions !== undefined
+        ? new Prisma.Decimal(dto.deductions)
+        : new Prisma.Decimal(payroll.deductions);
+    const netSalary = new Prisma.Decimal(payroll.baseSalary).sub(deductions).add(bonuses);
+
+    return this.prisma.reiPayroll.update({
+      where: { id: payroll.id },
+      data: {
+        bonuses,
+        deductions,
+        netSalary,
+      },
+      include: { employee: { include: { branch: true } } },
+    });
+  }
+
   async markPaid(organizationId: string, id: string) {
     const payroll = await this.prisma.reiPayroll.findFirst({
       where: { id, organizationId },
@@ -182,6 +221,17 @@ export class ReiPayrollController {
     @Body() dto: ProcessPayrollDto,
   ) {
     return this.payrollService.processMonthly(organizationId, dto);
+  }
+
+  @Patch(':id/adjust')
+  @Roles('DIR_FINANCEIRA', 'DIR_ADMINISTRATIVA')
+  @Auditable('ReiPayroll')
+  adjust(
+    @CurrentOrg() organizationId: string,
+    @Param('id') id: string,
+    @Body() dto: AdjustPayrollDto,
+  ) {
+    return this.payrollService.adjustPayroll(organizationId, id, dto);
   }
 
   @Post(':id/pay')

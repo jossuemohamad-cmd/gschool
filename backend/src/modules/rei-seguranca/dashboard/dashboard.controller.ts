@@ -62,10 +62,18 @@ export class ReiDashboardService {
         where: { organizationId, branchId: branchId ?? undefined },
       }),
       this.prisma.reiPayroll.count({
-        where: { organizationId, status: ReiPayrollStatus.PENDING },
+        where: {
+          organizationId,
+          status: ReiPayrollStatus.PENDING,
+          employee: branchId ? { branchId } : undefined,
+        },
       }),
       this.prisma.reiIncident.count({
-        where: { organizationId, occurredAt: { gte: monthStart } },
+        where: {
+          organizationId,
+          occurredAt: { gte: monthStart },
+          post: branchId ? { branchId } : undefined,
+        },
       }),
       this.prisma.reiTender.count({
         where: { organizationId, status: ReiTenderStatus.EM_PREPARACAO },

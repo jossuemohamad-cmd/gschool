@@ -5,6 +5,7 @@ import {
   OrganizationCode,
   ReiContractStatus,
   ReiEmployeeStatus,
+  ReiFinanceStatus,
   WamirTuitionStatus,
 } from '@prisma/client';
 import { CurrentOrg } from '../organizations/decorators/current-org.decorator';
@@ -66,15 +67,45 @@ export class NotificationsService {
         include: { client: true },
       });
 
+      const nowMs = now.getTime();
       for (const contract of expiringContracts) {
+        const daysLeft = Math.ceil((contract.endDate.getTime() - nowMs) / (24 * 60 * 60 * 1000));
+        const milestone = daysLeft <= 15 ? '15d' : daysLeft <= 30 ? '30d' : '60d';
         await this.createAlertIfAbsent(
           rei.id,
           AlertType.CONTRACT_EXPIRY,
-          contract.id,
-          `Contrato ${contract.referenceCode} (${contract.client.name}) próximo do vencimento.`,
+          `${contract.id}:${milestone}`,
+          `Contrato ${contract.referenceCode} (${contract.client.name}) vence em ${Math.max(daysLeft, 0)} dia(s) [aviso ${milestone}].`,
           contract.endDate,
         );
       }
+
+      const expiringEmpContracts = await this.prisma.reiEmployee.findMany({
+        where: {
+          organizationId: rei.id,
+          status: ReiEmployeeStatus.ACTIVO,
+          contractEnd: { lte: in30Days, not: null },
+        },
+      });
+
+      for (const emp of expiringEmpContracts) {
+        await this.createAlertIfAbsent(
+          rei.id,
+          AlertType.CONTRACT_EXPIRY,
+          `emp-contract:${emp.id}`,
+          `Contrato de trabalho próximo do término: ${emp.employeeCode} — ${emp.fullName}`,
+          emp.contractEnd!,
+        );
+      }
+
+      await this.prisma.reiInvoiceFinance.updateMany({
+        where: {
+          organizationId: rei.id,
+          status: ReiFinanceStatus.PENDING,
+          dueDate: { lt: now },
+        },
+        data: { status: ReiFinanceStatus.OVERDUE },
+      });
 
       const expiringBIs = await this.prisma.reiEmployee.findMany({
         where: {

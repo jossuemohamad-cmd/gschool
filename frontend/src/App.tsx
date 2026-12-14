@@ -81,6 +81,17 @@ function AuthenticatedWorkspace(): JSX.Element {
   }
 
   const activeOrgCode = user.activeOrganization.code;
+  const canViewAdminMenus =
+    user.isHoldingAdmin ||
+    user.roles.some((r) =>
+      [
+        'ADMIN_ESCOLA',
+        'DIRECTOR_ESCOLA',
+        'DIRECTOR_EXECUTIVO',
+        'DIR_ADMINISTRATIVA',
+        'DIR_FINANCEIRA',
+      ].includes(r.roleCode),
+    );
 
   const wamirNav: NavItem[] = [
     {
@@ -107,18 +118,22 @@ function AuthenticatedWorkspace(): JSX.Element {
       group: 'Wamir International School',
       icon: <Wallet className="w-4 h-4" strokeWidth={1.75} />,
     },
-    {
-      id: 'users',
-      label: 'Utilizadores & Perfis',
-      group: 'Administração',
-      icon: <UserCog className="w-4 h-4" strokeWidth={1.75} />,
-    },
-    {
-      id: 'audit',
-      label: 'Auditoria',
-      group: 'Administração',
-      icon: <History className="w-4 h-4" strokeWidth={1.75} />,
-    },
+    ...(canViewAdminMenus
+      ? [
+          {
+            id: 'users',
+            label: 'Utilizadores & Perfis',
+            group: 'Administração',
+            icon: <UserCog className="w-4 h-4" strokeWidth={1.75} />,
+          },
+          {
+            id: 'audit',
+            label: 'Auditoria',
+            group: 'Administração',
+            icon: <History className="w-4 h-4" strokeWidth={1.75} />,
+          },
+        ]
+      : []),
   ];
 
   const reiNav: NavItem[] = [
@@ -182,18 +197,22 @@ function AuthenticatedWorkspace(): JSX.Element {
       group: 'Rei Segurança',
       icon: <Award className="w-4 h-4" strokeWidth={1.75} />,
     },
-    {
-      id: 'users',
-      label: 'Utilizadores & Perfis',
-      group: 'Administração',
-      icon: <UserCog className="w-4 h-4" strokeWidth={1.75} />,
-    },
-    {
-      id: 'audit',
-      label: 'Auditoria',
-      group: 'Administração',
-      icon: <History className="w-4 h-4" strokeWidth={1.75} />,
-    },
+    ...(canViewAdminMenus
+      ? [
+          {
+            id: 'users',
+            label: 'Utilizadores & Perfis',
+            group: 'Administração',
+            icon: <UserCog className="w-4 h-4" strokeWidth={1.75} />,
+          },
+          {
+            id: 'audit',
+            label: 'Auditoria',
+            group: 'Administração',
+            icon: <History className="w-4 h-4" strokeWidth={1.75} />,
+          },
+        ]
+      : []),
   ];
 
   const navItems = activeOrgCode === 'WAMIR' ? wamirNav : reiNav;

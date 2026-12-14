@@ -88,6 +88,19 @@ export class ReiAssetsService {
     });
     if (!branch) throw new NotFoundException('Delegação não encontrada.');
 
+    if (dto.assignedEmployeeId) {
+      const emp = await this.prisma.reiEmployee.findFirst({
+        where: { id: dto.assignedEmployeeId, organizationId },
+      });
+      if (!emp) throw new NotFoundException('Funcionário não encontrado nesta instituição.');
+    }
+    if (dto.assignedPostId) {
+      const post = await this.prisma.reiSecurityPost.findFirst({
+        where: { id: dto.assignedPostId, organizationId },
+      });
+      if (!post) throw new NotFoundException('Posto de segurança não encontrado nesta instituição.');
+    }
+
     return this.prisma.reiAsset.create({
       data: {
         organizationId,
@@ -108,6 +121,19 @@ export class ReiAssetsService {
       where: { id, organizationId },
     });
     if (!existing) throw new NotFoundException('Bem patrimonial não encontrado.');
+
+    if (dto.assignedEmployeeId) {
+      const emp = await this.prisma.reiEmployee.findFirst({
+        where: { id: dto.assignedEmployeeId, organizationId },
+      });
+      if (!emp) throw new NotFoundException('Funcionário não encontrado nesta instituição.');
+    }
+    if (dto.assignedPostId) {
+      const post = await this.prisma.reiSecurityPost.findFirst({
+        where: { id: dto.assignedPostId, organizationId },
+      });
+      if (!post) throw new NotFoundException('Posto de segurança não encontrado nesta instituição.');
+    }
 
     return this.prisma.reiAsset.update({
       where: { id: existing.id },

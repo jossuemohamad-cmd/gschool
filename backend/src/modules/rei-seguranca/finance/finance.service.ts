@@ -37,6 +37,19 @@ export class ReiFinanceService {
   }
 
   async createInvoice(organizationId: string, dto: CreateReiInvoiceDto) {
+    if (dto.contractId) {
+      const contract = await this.prisma.reiContract.findFirst({
+        where: { id: dto.contractId, organizationId },
+      });
+      if (!contract) throw new NotFoundException('Contrato não encontrado nesta instituição.');
+    }
+    if (dto.branchId) {
+      const branch = await this.prisma.reiBranch.findFirst({
+        where: { id: dto.branchId, organizationId },
+      });
+      if (!branch) throw new NotFoundException('Delegação não encontrada nesta instituição.');
+    }
+
     const amount = new Prisma.Decimal(dto.amount);
     const vatRate = new Prisma.Decimal(dto.vatRatePercent ?? '16');
     const vatAmount =

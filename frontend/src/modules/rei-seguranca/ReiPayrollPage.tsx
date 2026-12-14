@@ -1,10 +1,13 @@
 import { useState } from 'react';
+import type { FormEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { FileText } from 'lucide-react';
 import { Badge } from '../../components/ui/Badge';
 import { Button } from '../../components/ui/Button';
 import { ConfirmModal } from '../../components/ui/ConfirmModal';
 import { DataTable, type ColumnDef } from '../../components/ui/DataTable';
+import { Input } from '../../components/ui/Input';
+import { Modal } from '../../components/ui/Modal';
 import { apiFetch, downloadAuthenticatedFile } from '../../lib/api';
 import { formatCurrencyMT } from '../../utils/formatters';
 
@@ -28,6 +31,9 @@ export function ReiPayrollPage(): JSX.Element {
   const [refMonth, setRefMonth] = useState(new Date().toISOString().slice(0, 7));
   const [confirmProcessOpen, setConfirmProcessOpen] = useState(false);
   const [confirmPayItem, setConfirmPayItem] = useState<PayrollItem | null>(null);
+  const [adjustItem, setAdjustItem] = useState<PayrollItem | null>(null);
+  const [adjustBonuses, setAdjustBonuses] = useState('0.00');
+  const [adjustDeductions, setAdjustDeductions] = useState('0.00');
 
   const { data: payrolls = [] } = useQuery({
     queryKey: ['rei', 'payroll', refMonth],
@@ -47,6 +53,21 @@ export function ReiPayrollPage(): JSX.Element {
     },
   });
 
+  const adjustMutation = useMutation({
+    mutationFn: () =>
+      apiFetch(`/rei/payroll/${adjustItem!.id}/adjust`, {
+        method: 'PATCH',
+        body: JSON.stringify({
+          bonuses: adjustBonuses,
+          deductions: adjustDeductions,
+        }),
+      }),
+    onSuccess: () => {
+      setAdjustItem(null);
+      void queryClient.invalidateQueries({ queryKey: ['rei'] });
+    },
+  });
+
   const payMutation = useMutation({
     mutationFn: (id: string) =>
       apiFetch(`/rei/payroll/${id}/pay`, { method: 'POST' }),
@@ -60,6 +81,7 @@ export function ReiPayrollPage(): JSX.Element {
     { key: 'emp', header: 'Funcionário', render: (p) => `${p.employee.employeeCode} — ${p.employee.fullName}` },
     { key: 'branch', header: 'Delegação', render: (p) => p.employee.branch.province },
     { key: 'base', header: 'Base', align: 'right', render: (p) => formatCurrencyMT(p.baseSalary) },
+    { key: 'bonuses', header: 'Bónus', align: 'right', render: (p) => formatCurrencyMT(p.bonuses) },
     { key: 'ded', header: 'Descontos', align: 'right', render: (p) => formatCurrencyMT(p.deductions) },
     { key: 'net', header: 'Líquido', align: 'right', render: (p) => <span className="font-semibold">{formatCurrencyMT(p.netSalary)}</span> },
     {
@@ -67,7 +89,7 @@ export function ReiPayrollPage(): JSX.Element {
       header: 'Estado',
       render: (p) => (
         <Badge variant={p.status === 'PAID' ? 'success' : 'warning'}>
-          {p.status}
+          {p.status === 'PAID' ? 'Pago' : p.status === 'PROCESSED' ? 'Processado' : 'Pendente'}
         </Badge>
       ),
     },
@@ -75,15 +97,28 @@ export function ReiPayrollPage(): JSX.Element {
       key: 'actions',
       header: 'Acções',
       render: (p) => (
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           {p.status !== 'PAID' ? (
-            <Button
-              className="h-8 px-2.5 text-xs"
-              onClick={() => setConfirmPayItem(p)}
-              disabled={payMutation.isPending}
-            >
-              Pagar
-            </Button>
+            <>
+              <Button
+                variant="secondary"
+                className="h-8 px-2.5 text-xs"
+                onClick={() => {
+                  setAdjustItem(p);
+                  setAdjustBonuses(p.bonuses);
+                  setAdjustDeductions(p.deductions);
+                }}
+              >
+                Ajustar
+              </Button>
+              <Button
+                className="h-8 px-2.5 text-xs"
+                onClick={() => setConfirmPayItem(p)}
+                disabled={payMutation.isPending}
+              >
+                Pagar
+              </Button>
+            </>
           ) : null}
           <button
             type="button"
@@ -135,6 +170,45 @@ export function ReiPayrollPage(): JSX.Element {
         }
       />
 
+      <Modal
+        open={Boolean(adjustItem)}
+        onClose={() => setAdjustItem(null)}
+        title={`Ajustar Vencimento — ${adjustItem?.employee.fullName ?? ''}`}
+      >
+        <form
+          onSubmit={(e: FormEvent<HTMLFormElement>) => {
+            e.preventDefault();
+            adjustMutation.mutate();
+          }}
+          className="space-y-4"
+        >
+          <Input
+            label="Bónus / Horas Extras (MT)"
+            type="number"
+            step="0.01"
+            value={adjustBonuses}
+            onChange={(e) => setAdjustBonuses(e.target.value)}
+            required
+          />
+          <Input
+            label="Descontos (MT)"
+            type="number"
+            step="0.01"
+            value={adjustDeductions}
+            onChange={(e) => setAdjustDeductions(e.target.value)}
+            required
+          />
+          <div className="flex justify-end gap-2">
+            <Button variant="secondary" onClick={() => setAdjustItem(null)}>
+              Cancelar
+            </Button>
+            <Button type="submit" disabled={adjustMutation.isPending}>
+              Guardar Ajustes
+            </Button>
+          </div>
+        </form>
+      </Modal>
+
       <ConfirmModal
         open={confirmProcessOpen}
         onClose={() => setConfirmProcessOpen(false)}
@@ -144,6 +218,45 @@ export function ReiPayrollPage(): JSX.Element {
         confirmLabel="Processar Folha"
         loading={processMutation.isPending}
       />
+
+      <Modal
+        open={Boolean(adjustItem)}
+        onClose={() => setAdjustItem(null)}
+        title={`Ajustar Vencimento — ${adjustItem?.employee.fullName ?? ''}`}
+      >
+        <form
+          onSubmit={(e: FormEvent<HTMLFormElement>) => {
+            e.preventDefault();
+            adjustMutation.mutate();
+          }}
+          className="space-y-4"
+        >
+          <Input
+            label="Bónus / Horas Extras (MT)"
+            type="number"
+            step="0.01"
+            value={adjustBonuses}
+            onChange={(e) => setAdjustBonuses(e.target.value)}
+            required
+          />
+          <Input
+            label="Descontos (MT)"
+            type="number"
+            step="0.01"
+            value={adjustDeductions}
+            onChange={(e) => setAdjustDeductions(e.target.value)}
+            required
+          />
+          <div className="flex justify-end gap-2">
+            <Button variant="secondary" onClick={() => setAdjustItem(null)}>
+              Cancelar
+            </Button>
+            <Button type="submit" disabled={adjustMutation.isPending}>
+              Guardar Ajustes
+            </Button>
+          </div>
+        </form>
+      </Modal>
 
       <ConfirmModal
         open={Boolean(confirmPayItem)}

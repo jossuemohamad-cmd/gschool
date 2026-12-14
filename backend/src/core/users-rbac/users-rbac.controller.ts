@@ -28,6 +28,7 @@ import {
   CurrentUser,
 } from '../auth/decorators/current-user.decorator';
 import { CurrentOrg } from '../organizations/decorators/current-org.decorator';
+import { Roles } from '../organizations/guards/roles.guard';
 
 export class CreateOrganizationUserDto {
   @IsString({ message: 'O nome completo é obrigatório.' })
@@ -208,6 +209,7 @@ export class UsersRbacController {
   constructor(private readonly usersService: UsersRbacService) {}
 
   @Get()
+  @Roles('ADMIN_ESCOLA', 'DIRECTOR_ESCOLA', 'DIRECTOR_EXECUTIVO', 'DIR_ADMINISTRATIVA')
   list(@CurrentOrg() organizationId: string) {
     return this.usersService.listByOrganization(organizationId);
   }
