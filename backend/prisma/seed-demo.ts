@@ -53,7 +53,7 @@ async function seedWamirDemo(prisma: PrismaClient, orgId: string): Promise<void>
   for (const u of extraUsers) {
     const user = await prisma.user.upsert({
       where: { email: u.email },
-      update: {},
+      update: { passwordHash: wamirPass, active: true },
       create: {
         name: u.name,
         email: u.email,
@@ -351,7 +351,7 @@ async function seedReiDemo(prisma: PrismaClient, orgId: string): Promise<void> {
   for (const u of extraUsers) {
     const user = await prisma.user.upsert({
       where: { email: u.email },
-      update: {},
+      update: { passwordHash: reiPass, active: true },
       create: {
         name: u.name,
         email: u.email,

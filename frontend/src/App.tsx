@@ -83,17 +83,15 @@ function AuthenticatedWorkspace(): JSX.Element {
   }
 
   const activeOrgCode = user.activeOrganization.code;
-  const canViewAdminMenus =
+  const canViewUsersMenu =
     user.isHoldingAdmin ||
     user.roles.some((r) =>
-      [
-        'ADMIN_ESCOLA',
-        'DIRECTOR_ESCOLA',
-        'DIRECTOR_EXECUTIVO',
-        'DIR_ADMINISTRATIVA',
-        'DIR_FINANCEIRA',
-      ].includes(r.roleCode),
+      ['ADMIN_ESCOLA', 'DIRECTOR_ESCOLA', 'DIRECTOR_EXECUTIVO', 'DIR_ADMINISTRATIVA'].includes(
+        r.roleCode,
+      ),
     );
+  const canViewAuditMenu =
+    canViewUsersMenu || user.roles.some((r) => r.roleCode === 'DIR_FINANCEIRA');
 
   const wamirNav: NavItem[] = [
     {
@@ -126,7 +124,7 @@ function AuthenticatedWorkspace(): JSX.Element {
       group: 'Wamir International School',
       icon: <Wallet className="w-4 h-4" strokeWidth={1.75} />,
     },
-    ...(canViewAdminMenus
+    ...(canViewUsersMenu
       ? [
           {
             id: 'users',
@@ -134,6 +132,10 @@ function AuthenticatedWorkspace(): JSX.Element {
             group: 'Administração',
             icon: <UserCog className="w-4 h-4" strokeWidth={1.75} />,
           },
+        ]
+      : []),
+    ...(canViewAuditMenu
+      ? [
           {
             id: 'audit',
             label: 'Auditoria',
@@ -205,7 +207,7 @@ function AuthenticatedWorkspace(): JSX.Element {
       group: 'Rei Segurança',
       icon: <Award className="w-4 h-4" strokeWidth={1.75} />,
     },
-    ...(canViewAdminMenus
+    ...(canViewUsersMenu
       ? [
           {
             id: 'users',
@@ -213,6 +215,10 @@ function AuthenticatedWorkspace(): JSX.Element {
             group: 'Administração',
             icon: <UserCog className="w-4 h-4" strokeWidth={1.75} />,
           },
+        ]
+      : []),
+    ...(canViewAuditMenu
+      ? [
           {
             id: 'audit',
             label: 'Auditoria',
