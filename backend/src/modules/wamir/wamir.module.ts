@@ -3,6 +3,8 @@ import { WamirClassesController } from './classes/classes.controller';
 import { WamirClassesService } from './classes/classes.service';
 import { WamirCoursesController } from './courses/courses.controller';
 import { WamirCoursesService } from './courses/courses.service';
+import { WamirSchoolOpsController } from './school-ops/school-ops.controller';
+import { WamirSchoolOpsService } from './school-ops/school-ops.service';
 import { WamirStudentsController } from './students/students.controller';
 import { WamirStudentsService } from './students/students.service';
 import { WamirTreasuryController } from './treasury/treasury.controller';
@@ -17,6 +19,7 @@ import { WamirTuitionService } from './tuition/tuition.service';
     WamirStudentsController,
     WamirTuitionController,
     WamirTreasuryController,
+    WamirSchoolOpsController,
   ],
   providers: [
     WamirCoursesService,
@@ -24,6 +27,7 @@ import { WamirTuitionService } from './tuition/tuition.service';
     WamirStudentsService,
     WamirTuitionService,
     WamirTreasuryService,
+    WamirSchoolOpsService,
   ],
 })
 export class WamirModule {}

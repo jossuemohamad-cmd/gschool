@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import type { FormEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { FileText, History, Pencil, Plus, Users } from 'lucide-react';
+import { Award, CreditCard, FileText, History, Pencil, Plus, Users } from 'lucide-react';
 import { Badge } from '../../components/ui/Badge';
 import { Button } from '../../components/ui/Button';
 import { DataTable, type ColumnDef } from '../../components/ui/DataTable';
@@ -63,6 +63,10 @@ export function WamirStudentsPage(): JSX.Element {
   const [editGuardianPhone, setEditGuardianPhone] = useState('');
   const [editCourseId, setEditCourseId] = useState('');
   const [editClassId, setEditClassId] = useState('');
+  const [editDiscountPercent, setEditDiscountPercent] = useState('0');
+  const [editDiscountReason, setEditDiscountReason] = useState('');
+  const [docsStudent, setDocsStudent] = useState<WamirStudentItem | null>(null);
+  const [docErrorMsg, setDocErrorMsg] = useState<string | null>(null);
   const [confirmPayStudent, setConfirmPayStudent] = useState<WamirStudentItem | null>(null);
   const [enrollPayMethod, setEnrollPayMethod] = useState('Numerário');
   const [historyStudent, setHistoryStudent] = useState<StudentFinancialDetail | null>(null);
@@ -167,6 +171,8 @@ export function WamirStudentsPage(): JSX.Element {
           guardianName: editGuardianName,
           guardianPhone: editGuardianPhone,
           classId: editClassId,
+          discountPercent: Number.parseFloat(editDiscountPercent || '0'),
+          discountReason: editDiscountReason.trim() || undefined,
         }),
       }),
     onSuccess: () => {
@@ -214,7 +220,20 @@ export function WamirStudentsPage(): JSX.Element {
 
   const columns: Array<ColumnDef<WamirStudentItem>> = [
     { key: 'code', header: 'Código', render: (s) => <span className="font-medium whitespace-nowrap">{s.studentCode}</span> },
-    { key: 'name', header: 'Aluno', render: (s) => s.fullName },
+    {
+      key: 'name',
+      header: 'Aluno',
+      render: (s) => (
+        <div>
+          <span className="font-medium text-slate-900">{s.fullName}</span>
+          {Number.parseFloat(s.discountPercent ?? '0') > 0 ? (
+            <span className="ml-2 inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-semibold bg-[#B59449]/15 text-[#9A7A32]">
+              Bolsa {Number.parseFloat(s.discountPercent ?? '0')}%
+            </span>
+          ) : null}
+        </div>
+      ),
+    },
     { key: 'course', header: 'Curso', render: (s) => s.schoolClass.course?.name ?? '—' },
     {
       key: 'class',
@@ -260,10 +279,23 @@ export function WamirStudentsPage(): JSX.Element {
               setEditGuardianPhone(s.guardianPhone);
               setEditCourseId(s.schoolClass.courseId);
               setEditClassId(s.classId);
+              setEditDiscountPercent(String(Number.parseFloat(s.discountPercent ?? '0')));
+              setEditDiscountReason(s.discountReason ?? '');
             }}
           >
             <Pencil className="w-3.5 h-3.5" strokeWidth={1.75} />
             <span>Editar</span>
+          </Button>
+          <Button
+            variant="secondary"
+            className="h-8 px-2.5 text-xs"
+            onClick={() => {
+              setDocErrorMsg(null);
+              setDocsStudent(s);
+            }}
+          >
+            <Award className="w-3.5 h-3.5 text-[#9A7A32]" strokeWidth={1.75} />
+            <span>Docs</span>
           </Button>
           <Button
             variant="secondary"
@@ -680,11 +712,141 @@ export function WamirStudentsPage(): JSX.Element {
               </select>
             </div>
           </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <Input
+              label="Bolsa / Desconto (%)"
+              type="number"
+              min="0"
+              max="100"
+              step="1"
+              value={editDiscountPercent}
+              onChange={(e) => setEditDiscountPercent(e.target.value)}
+            />
+            <Input
+              label="Motivo do Desconto"
+              placeholder="Ex.: Bolsa de Mérito / Irmãos"
+              value={editDiscountReason}
+              onChange={(e) => setEditDiscountReason(e.target.value)}
+            />
+          </div>
           <div className="flex justify-end gap-2">
             <Button variant="secondary" onClick={() => setEditingStudent(null)}>Cancelar</Button>
             <Button type="submit" disabled={updateMutation.isPending}>Guardar Alterações</Button>
           </div>
         </form>
+      </Modal>
+
+      <Modal
+        open={Boolean(docsStudent)}
+        onClose={() => setDocsStudent(null)}
+        title={`Documentos Oficiais — ${docsStudent?.fullName ?? ''}`}
+      >
+        {docsStudent ? (
+          <div className="space-y-3">
+            <p className="text-xs text-slate-500">
+              Emissão imediata em PDF A4 timbrado com logótipo oficial da Wamir International School.
+            </p>
+            {docErrorMsg ? (
+              <div className="p-2.5 rounded-md bg-red-50 border border-red-200 text-xs text-red-700">
+                {docErrorMsg}
+              </div>
+            ) : null}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <button
+                type="button"
+                onClick={() => {
+                  setDocErrorMsg(null);
+                  void downloadAuthenticatedFile(
+                    `/wamir/students/${docsStudent.id}/card`,
+                    `cartao-${docsStudent.studentCode}.pdf`,
+                  ).catch((err: unknown) =>
+                    setDocErrorMsg(err instanceof Error ? err.message : 'Erro ao gerar cartão.'),
+                  );
+                }}
+                className="flex items-center gap-2.5 p-3 rounded-xl border border-slate-200 hover:border-[#1A2942] hover:bg-[#F7F9FC] text-left transition-colors"
+              >
+                <span className="w-9 h-9 rounded-lg bg-[#1A2942]/10 text-[#1A2942] flex items-center justify-center shrink-0">
+                  <CreditCard className="w-4 h-4" strokeWidth={1.75} />
+                </span>
+                <div>
+                  <p className="text-xs font-semibold text-slate-900">Cartão de Estudante</p>
+                  <p className="text-[11px] text-slate-500">Identificação + Código QR</p>
+                </div>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setDocErrorMsg(null);
+                  void downloadAuthenticatedFile(
+                    `/wamir/students/${docsStudent.id}/document?type=FREQUENCY`,
+                    `declaracao-frequencia-${docsStudent.studentCode}.pdf`,
+                  ).catch((err: unknown) =>
+                    setDocErrorMsg(err instanceof Error ? err.message : 'Erro ao gerar declaração.'),
+                  );
+                }}
+                className="flex items-center gap-2.5 p-3 rounded-xl border border-slate-200 hover:border-[#1A2942] hover:bg-[#F7F9FC] text-left transition-colors"
+              >
+                <span className="w-9 h-9 rounded-lg bg-[#B59449]/15 text-[#9A7A32] flex items-center justify-center shrink-0">
+                  <FileText className="w-4 h-4" strokeWidth={1.75} />
+                </span>
+                <div>
+                  <p className="text-xs font-semibold text-slate-900">Declaração de Frequência</p>
+                  <p className="text-[11px] text-slate-500">Comprovativo de matrícula</p>
+                </div>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setDocErrorMsg(null);
+                  void downloadAuthenticatedFile(
+                    `/wamir/students/${docsStudent.id}/document?type=INTERNSHIP`,
+                    `declaracao-estagio-${docsStudent.studentCode}.pdf`,
+                  ).catch((err: unknown) =>
+                    setDocErrorMsg(err instanceof Error ? err.message : 'Erro ao gerar declaração.'),
+                  );
+                }}
+                className="flex items-center gap-2.5 p-3 rounded-xl border border-slate-200 hover:border-[#1A2942] hover:bg-[#F7F9FC] text-left transition-colors"
+              >
+                <span className="w-9 h-9 rounded-lg bg-[#1A2942]/10 text-[#1A2942] flex items-center justify-center shrink-0">
+                  <FileText className="w-4 h-4" strokeWidth={1.75} />
+                </span>
+                <div>
+                  <p className="text-xs font-semibold text-slate-900">Declaração para Estágio</p>
+                  <p className="text-[11px] text-slate-500">Estágio técnico-profissional</p>
+                </div>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setDocErrorMsg(null);
+                  void downloadAuthenticatedFile(
+                    `/wamir/students/${docsStudent.id}/document?type=CERTIFICATE`,
+                    `certificado-${docsStudent.studentCode}.pdf`,
+                  ).catch((err: unknown) =>
+                    setDocErrorMsg(err instanceof Error ? err.message : 'Erro ao gerar certificado.'),
+                  );
+                }}
+                className="flex items-center gap-2.5 p-3 rounded-xl border border-slate-200 hover:border-[#B59449] hover:bg-[#FDF8EC] text-left transition-colors"
+              >
+                <span className="w-9 h-9 rounded-lg bg-[#B59449]/20 text-[#9A7A32] flex items-center justify-center shrink-0">
+                  <Award className="w-4 h-4" strokeWidth={1.75} />
+                </span>
+                <div>
+                  <p className="text-xs font-semibold text-slate-900">Certificado de Conclusão</p>
+                  <p className="text-[11px] text-slate-500">Valida propinas em dia</p>
+                </div>
+              </button>
+            </div>
+            <div className="flex justify-end pt-2">
+              <Button variant="secondary" onClick={() => setDocsStudent(null)}>
+                Fechar
+              </Button>
+            </div>
+          </div>
+        ) : null}
       </Modal>
 
       <Modal

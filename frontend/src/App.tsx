@@ -40,6 +40,7 @@ import { ReiTendersPage } from './modules/rei-seguranca/ReiTendersPage';
 import { ReiTrainingArchivePage } from './modules/rei-seguranca/ReiTrainingArchivePage';
 import { WamirCoursesClassesPage } from './modules/wamir/WamirCoursesClassesPage';
 import { WamirDashboardPage } from './modules/wamir/WamirDashboardPage';
+import { WamirSchoolOpsPage } from './modules/wamir/WamirSchoolOpsPage';
 import { WamirStudentsPage } from './modules/wamir/WamirStudentsPage';
 import { WamirTreasuryPage } from './modules/wamir/WamirTreasuryPage';
 import { WamirTuitionPage } from './modules/wamir/WamirTuitionPage';
@@ -123,6 +124,12 @@ function AuthenticatedWorkspace(): JSX.Element {
       label: 'Caixa & Relatórios',
       group: 'Wamir International School',
       icon: <Wallet className="w-4 h-4" strokeWidth={1.75} />,
+    },
+    {
+      id: 'school-ops',
+      label: 'Operação Escolar',
+      group: 'Wamir International School',
+      icon: <ClipboardCheck className="w-4 h-4" strokeWidth={1.75} />,
     },
     ...(canViewUsersMenu
       ? [
@@ -245,6 +252,7 @@ function AuthenticatedWorkspace(): JSX.Element {
       if (activeItem.id === 'students') return <WamirStudentsPage />;
       if (activeItem.id === 'tuition') return <WamirTuitionPage />;
       if (activeItem.id === 'treasury') return <WamirTreasuryPage />;
+      if (activeItem.id === 'school-ops') return <WamirSchoolOpsPage />;
       return <WamirDashboardPage onNavigate={setActiveNavId} />;
     }
 

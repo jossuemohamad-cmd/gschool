@@ -4,8 +4,11 @@ import {
   IsEmail,
   IsEnum,
   IsNotEmpty,
+  IsNumber,
   IsOptional,
   IsString,
+  Max,
+  Min,
 } from 'class-validator';
 import { WamirDocumentType, WamirStudentStatus } from '@prisma/client';
 
@@ -57,6 +60,16 @@ export class CreateWamirStudentDto {
   @IsOptional()
   @IsString({ message: 'O método de pagamento deve ser um texto válido.' })
   paymentMethod?: string;
+
+  @IsOptional()
+  @IsNumber({}, { message: 'A percentagem de desconto/bolsa deve ser numérica.' })
+  @Min(0, { message: 'O desconto mínimo é 0%.' })
+  @Max(100, { message: 'O desconto máximo é 100%.' })
+  discountPercent?: number;
+
+  @IsOptional()
+  @IsString({ message: 'O motivo da bolsa/desconto deve ser texto.' })
+  discountReason?: string;
 }
 
 export class PayEnrollmentDto {
@@ -89,4 +102,14 @@ export class UpdateWamirStudentDto {
   @IsOptional()
   @IsEnum(WamirStudentStatus, { message: 'Estado do aluno inválido.' })
   status?: WamirStudentStatus;
+
+  @IsOptional()
+  @IsNumber({}, { message: 'A percentagem de desconto/bolsa deve ser numérica.' })
+  @Min(0, { message: 'O desconto mínimo é 0%.' })
+  @Max(100, { message: 'O desconto máximo é 100%.' })
+  discountPercent?: number;
+
+  @IsOptional()
+  @IsString({ message: 'O motivo da bolsa/desconto deve ser texto.' })
+  discountReason?: string;
 }

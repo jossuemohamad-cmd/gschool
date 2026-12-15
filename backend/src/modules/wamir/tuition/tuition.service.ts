@@ -9,7 +9,7 @@ import {
 import { DocumentsExportService } from '../../../core/documents-export/documents-export.service';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { WamirTreasuryService } from '../treasury/treasury.service';
-import type { GenerateTuitionsDto } from './tuition.dto';
+import type { GenerateTuitionsDto, PayTuitionDto } from './tuition.dto';
 
 const TUITION_STATUS_PT: Record<WamirTuitionStatus, string> = {
   PAID: 'Pago',
@@ -84,14 +84,24 @@ export class WamirTuitionService {
         },
       });
       if (!existing) {
+        const baseAmount = new Prisma.Decimal(student.schoolClass.monthlyTuitionFee);
+        const discountPct = new Prisma.Decimal(student.discountPercent ?? 0);
+        const discountAmount = discountPct.gt(0)
+          ? baseAmount.mul(discountPct).div(100).toDecimalPlaces(2)
+          : new Prisma.Decimal(0);
+        const isFullScholarship = discountPct.gte(100);
+
         await this.prisma.wamirTuition.create({
           data: {
             organizationId,
             studentId: student.id,
             referenceMonth: dto.referenceMonth,
-            amount: student.schoolClass.monthlyTuitionFee,
+            amount: baseAmount,
+            discountAmount,
+            fineAmount: new Prisma.Decimal(0),
+            paidAmount: new Prisma.Decimal(0),
             dueDate,
-            status: WamirTuitionStatus.PENDING,
+            status: isFullScholarship ? WamirTuitionStatus.EXEMPT : WamirTuitionStatus.PENDING,
           },
         });
         created += 1;
@@ -101,10 +111,49 @@ export class WamirTuitionService {
     return { created };
   }
 
+  async applyOverdueFines(
+    organizationId: string,
+    finePercent = 10,
+  ): Promise<{ updated: number }> {
+    const now = new Date();
+    const candidates = await this.prisma.wamirTuition.findMany({
+      where: {
+        organizationId,
+        status: { in: [WamirTuitionStatus.PENDING, WamirTuitionStatus.OVERDUE] },
+        dueDate: { lt: now },
+      },
+    });
+
+    let updated = 0;
+    const pct = new Prisma.Decimal(finePercent);
+
+    for (const t of candidates) {
+      const currentFine = new Prisma.Decimal(t.fineAmount);
+      const baseNet = new Prisma.Decimal(t.amount).sub(t.discountAmount);
+      const computedFine =
+        currentFine.gt(0) || baseNet.lte(0)
+          ? currentFine
+          : baseNet.mul(pct).div(100).toDecimalPlaces(2);
+
+      if (t.status !== WamirTuitionStatus.OVERDUE || !computedFine.equals(currentFine)) {
+        await this.prisma.wamirTuition.update({
+          where: { id: t.id },
+          data: {
+            status: WamirTuitionStatus.OVERDUE,
+            fineAmount: computedFine,
+          },
+        });
+        updated += 1;
+      }
+    }
+
+    return { updated };
+  }
+
   async payTuition(
     organizationId: string,
     tuitionId: string,
-    paymentMethod: string,
+    dto: PayTuitionDto,
   ) {
     const tuition = await this.prisma.wamirTuition.findFirst({
       where: { id: tuitionId, organizationId },
@@ -114,33 +163,72 @@ export class WamirTuitionService {
       throw new NotFoundException('Propina não encontrada.');
     }
     if (tuition.status === WamirTuitionStatus.PAID) {
-      throw new BadRequestException('Esta propina já se encontra paga.');
+      throw new BadRequestException('Esta propina já se encontra totalmente paga.');
     }
     if (tuition.status === WamirTuitionStatus.EXEMPT) {
       throw new BadRequestException('Esta propina está isenta.');
     }
+
+    const effectiveFine =
+      dto.fineAmount !== undefined
+        ? new Prisma.Decimal(dto.fineAmount)
+        : new Prisma.Decimal(tuition.fineAmount);
+
+    const netTotal = new Prisma.Decimal(tuition.amount)
+      .sub(tuition.discountAmount)
+      .add(effectiveFine);
+    const alreadyPaid = new Prisma.Decimal(tuition.paidAmount);
+    const remaining = netTotal.sub(alreadyPaid);
+
+    if (remaining.lte(0)) {
+      throw new BadRequestException('Não existe saldo remanescente por pagar nesta propina.');
+    }
+
+    const payValue =
+      dto.paidAmount !== undefined && dto.paidAmount !== ''
+        ? new Prisma.Decimal(dto.paidAmount)
+        : remaining;
+
+    if (payValue.lte(0)) {
+      throw new BadRequestException('O valor do pagamento deve ser superior a zero.');
+    }
+    if (payValue.gt(remaining)) {
+      throw new BadRequestException(
+        `O valor informado excede o saldo em dívida (${remaining.toFixed(2)} MT).`,
+      );
+    }
+
+    const newPaidAmount = alreadyPaid.add(payValue);
+    const isFullyPaid = newPaidAmount.gte(netTotal);
+    const isPartial = !isFullyPaid;
 
     const transaction = await this.treasuryService.recordTransaction({
       organizationId,
       studentId: tuition.studentId,
       type: WamirTransactionType.INCOME,
       category: WamirTransactionCategory.PROPINA,
-      amount: new Prisma.Decimal(tuition.amount),
-      paymentMethod,
-      description: `Propina ${tuition.referenceMonth} — ${tuition.student.fullName} (${tuition.student.studentCode})`,
+      amount: payValue,
+      paymentMethod: dto.paymentMethod,
+      paymentReference: dto.paymentReference,
+      proofUrl: dto.proofUrl,
+      description: `${isPartial ? 'Pagamento Parcial de Propina' : 'Propina'} ${tuition.referenceMonth} — ${tuition.student.fullName} (${tuition.student.studentCode})${dto.paymentReference ? ` [Ref: ${dto.paymentReference}]` : ''}`,
     });
 
     const updated = await this.prisma.wamirTuition.update({
       where: { id: tuition.id },
       data: {
-        status: WamirTuitionStatus.PAID,
-        paidDate: new Date(),
+        fineAmount: effectiveFine,
+        paidAmount: newPaidAmount,
+        paymentReference: dto.paymentReference?.trim() || tuition.paymentReference,
+        proofUrl: dto.proofUrl?.trim() || tuition.proofUrl,
+        status: isFullyPaid ? WamirTuitionStatus.PAID : tuition.status,
+        paidDate: isFullyPaid ? new Date() : tuition.paidDate,
         invoiceId: tuition.invoiceId ?? transaction.id,
       },
       include: { student: { include: { schoolClass: { include: { course: true } } } } },
     });
 
-    return { tuition: updated, transaction };
+    return { tuition: updated, transaction, remainingAfter: netTotal.sub(newPaidAmount).toFixed(2) };
   }
 
   async generateInvoicePdf(
@@ -178,6 +266,11 @@ export class WamirTuitionService {
       }
     }
 
+    const netTotal = new Prisma.Decimal(tuition.amount)
+      .sub(tuition.discountAmount)
+      .add(tuition.fineAmount);
+    const remaining = netTotal.sub(tuition.paidAmount);
+
     const html = this.exportService.wrapCorporateHtml(
       'Wamir International School — Vilankulo (Em frente ao campo polivalente)',
       `Factura N.º ${invoiceNumber}`,
@@ -191,8 +284,13 @@ export class WamirTuitionService {
           <p><strong>Mês de Referência:</strong> ${tuition.referenceMonth}</p>
           <p><strong>Data de Vencimento:</strong> ${this.exportService.formatDateMZ(tuition.dueDate)}</p>
           <p><strong>Estado:</strong> ${TUITION_STATUS_PT[tuition.status]}</p>
+          <p><strong>Propina Base:</strong> ${this.exportService.formatCurrencyMT(tuition.amount.toString())}</p>
+          ${new Prisma.Decimal(tuition.discountAmount).gt(0) ? `<p><strong>Desconto / Bolsa:</strong> -${this.exportService.formatCurrencyMT(tuition.discountAmount.toString())}</p>` : ''}
+          ${new Prisma.Decimal(tuition.fineAmount).gt(0) ? `<p><strong>Multa por Atraso:</strong> +${this.exportService.formatCurrencyMT(tuition.fineAmount.toString())}</p>` : ''}
+          ${new Prisma.Decimal(tuition.paidAmount).gt(0) ? `<p><strong>Valor Já Pago:</strong> ${this.exportService.formatCurrencyMT(tuition.paidAmount.toString())}</p>` : ''}
+          ${tuition.paymentReference ? `<p><strong>Referência Pagamento:</strong> ${tuition.paymentReference}</p>` : ''}
           ${tuition.paidDate ? `<p><strong>Data de Liquidação:</strong> ${this.exportService.formatDateMZ(tuition.paidDate)}</p>` : ''}
-          <p style="font-size:15px; margin-top:12px;"><strong>Valor a Pagar:</strong> ${this.exportService.formatCurrencyMT(tuition.amount.toString())}</p>
+          <p style="font-size:15px; margin-top:12px;"><strong>Valor a Pagar:</strong> ${this.exportService.formatCurrencyMT(remaining.gt(0) ? remaining.toString() : netTotal.toString())}</p>
         </div>
       `,
     );

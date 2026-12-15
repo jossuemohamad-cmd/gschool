@@ -16,6 +16,8 @@ export interface RecordTransactionInput {
   category: WamirTransactionCategory;
   amount: Prisma.Decimal;
   paymentMethod: string;
+  paymentReference?: string | null;
+  proofUrl?: string | null;
   description: string;
 }
 
@@ -143,6 +145,8 @@ export class WamirTreasuryService {
         category: input.category,
         amount: input.amount,
         paymentMethod: input.paymentMethod.trim(),
+        paymentReference: input.paymentReference?.trim() || undefined,
+        proofUrl: input.proofUrl?.trim() || undefined,
         description: input.description.trim(),
         receiptNumber,
       },

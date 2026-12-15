@@ -46,6 +46,9 @@ model Organization {
   wamirTuitions           WamirTuition[]
   wamirCashRegisters      WamirCashRegister[]
   wamirTransactions       WamirTransaction[]
+  wamirAttendances        WamirAttendance[]
+  wamirTrainers           WamirTrainer[]
+  wamirInventoryItems     WamirInventoryItem[]
   reiBranches             ReiBranch[]
   reiEmployees            ReiEmployee[]
   reiClients              ReiClient[]
@@ -168,7 +171,14 @@ enum WamirTransactionCategory {
   INSCRICAO
   PROPINA
   MATERIAL
+  HONORARIOS
   OUTROS
+}
+
+enum WamirAttendanceStatus {
+  PRESENT
+  ABSENT
+  JUSTIFIED
 }
 
 model WamirCourse {
@@ -192,15 +202,18 @@ model WamirClass {
   id                String   @id @default(uuid())
   organizationId    String   @map("organization_id")
   courseId          String   @map("course_id")
+  trainerId         String?  @map("trainer_id")
   name              String
   shift             String?
   academicYear      Int      @map("academic_year")
   monthlyTuitionFee Decimal  @map("monthly_tuition_fee") @db.Decimal(15, 2)
   createdAt         DateTime @default(now()) @map("created_at")
 
-  organization Organization   @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-  course       WamirCourse    @relation(fields: [courseId], references: [id], onDelete: Restrict)
+  organization Organization      @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  course       WamirCourse       @relation(fields: [courseId], references: [id], onDelete: Restrict)
+  trainer      WamirTrainer?     @relation(fields: [trainerId], references: [id], onDelete: SetNull)
   students     WamirStudent[]
+  attendances  WamirAttendance[]
 
   @@index([organizationId])
   @@index([organizationId, courseId])
@@ -222,6 +235,8 @@ model WamirStudent {
   guardianEmail     String?            @map("guardian_email")
   classId           String             @map("class_id")
   enrollmentFeePaid Boolean            @default(false) @map("enrollment_fee_paid")
+  discountPercent   Decimal            @default(0) @map("discount_percent") @db.Decimal(5, 2)
+  discountReason    String?            @map("discount_reason")
   status            WamirStudentStatus @default(ACTIVE)
   createdAt         DateTime           @default(now()) @map("created_at")
 
@@ -229,6 +244,7 @@ model WamirStudent {
   schoolClass  WamirClass         @relation(fields: [classId], references: [id])
   tuitions     WamirTuition[]
   transactions WamirTransaction[]
+  attendances  WamirAttendance[]
 
   @@unique([organizationId, studentCode])
   @@index([organizationId])
@@ -239,13 +255,18 @@ model WamirTuition {
   id             String             @id @default(uuid())
   organizationId String             @map("organization_id")
   studentId      String             @map("student_id")
-  referenceMonth String             @map("reference_month")
-  amount         Decimal            @db.Decimal(15, 2)
-  dueDate        DateTime           @map("due_date")
-  paidDate       DateTime?          @map("paid_date")
-  status         WamirTuitionStatus @default(PENDING)
-  invoiceId      String?            @map("invoice_id")
-  createdAt      DateTime           @default(now()) @map("created_at")
+  referenceMonth   String             @map("reference_month")
+  amount           Decimal            @db.Decimal(15, 2)
+  discountAmount   Decimal            @default(0) @map("discount_amount") @db.Decimal(15, 2)
+  fineAmount       Decimal            @default(0) @map("fine_amount") @db.Decimal(15, 2)
+  paidAmount       Decimal            @default(0) @map("paid_amount") @db.Decimal(15, 2)
+  paymentReference String?            @map("payment_reference")
+  proofUrl         String?            @map("proof_url")
+  dueDate          DateTime           @map("due_date")
+  paidDate         DateTime?          @map("paid_date")
+  status           WamirTuitionStatus @default(PENDING)
+  invoiceId        String?            @map("invoice_id")
+  createdAt        DateTime           @default(now()) @map("created_at")
 
   organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   student      WamirStudent @relation(fields: [studentId], references: [id], onDelete: Cascade)
@@ -281,11 +302,13 @@ model WamirTransaction {
   type           WamirTransactionType
   category       WamirTransactionCategory
   amount         Decimal                  @db.Decimal(15, 2)
-  paymentMethod  String                   @map("payment_method")
-  description    String
-  receiptNumber  String                   @map("receipt_number")
-  pdfUrl         String?                  @map("pdf_url")
-  createdAt      DateTime                 @default(now()) @map("created_at")
+  paymentMethod    String                   @map("payment_method")
+  paymentReference String?                  @map("payment_reference")
+  proofUrl         String?                  @map("proof_url")
+  description      String
+  receiptNumber    String                   @map("receipt_number")
+  pdfUrl           String?                  @map("pdf_url")
+  createdAt        DateTime                 @default(now()) @map("created_at")
 
   organization Organization      @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   cashRegister WamirCashRegister @relation(fields: [cashRegisterId], references: [id])
@@ -294,6 +317,64 @@ model WamirTransaction {
   @@unique([organizationId, receiptNumber])
   @@index([organizationId, createdAt])
   @@map("wamir_transactions")
+}
+
+model WamirAttendance {
+  id             String                @id @default(uuid())
+  organizationId String                @map("organization_id")
+  classId        String                @map("class_id")
+  studentId      String                @map("student_id")
+  date           DateTime
+  status         WamirAttendanceStatus @default(PRESENT)
+  notes          String?
+  createdAt      DateTime              @default(now()) @map("created_at")
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  schoolClass  WamirClass   @relation(fields: [classId], references: [id], onDelete: Cascade)
+  student      WamirStudent @relation(fields: [studentId], references: [id], onDelete: Cascade)
+
+  @@unique([organizationId, studentId, date])
+  @@index([organizationId, classId, date])
+  @@map("wamir_attendances")
+}
+
+model WamirTrainer {
+  id             String   @id @default(uuid())
+  organizationId String   @map("organization_id")
+  trainerCode    String   @map("trainer_code")
+  fullName       String   @map("full_name")
+  phone          String
+  email          String?
+  specialty      String
+  monthlyFee     Decimal  @map("monthly_fee") @db.Decimal(15, 2)
+  active         Boolean  @default(true)
+  createdAt      DateTime @default(now()) @map("created_at")
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  classes      WamirClass[]
+
+  @@unique([organizationId, trainerCode])
+  @@index([organizationId])
+  @@map("wamir_trainers")
+}
+
+model WamirInventoryItem {
+  id             String   @id @default(uuid())
+  organizationId String   @map("organization_id")
+  sku            String
+  name           String
+  category       String   @default("MATERIAL")
+  unitPrice      Decimal  @map("unit_price") @db.Decimal(15, 2)
+  stockQty       Int      @default(0) @map("stock_qty")
+  minStock       Int      @default(5) @map("min_stock")
+  active         Boolean  @default(true)
+  createdAt      DateTime @default(now()) @map("created_at")
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@unique([organizationId, sku])
+  @@index([organizationId])
+  @@map("wamir_inventory_items")
 }
 
 // ============================================================================

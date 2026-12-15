@@ -4,9 +4,12 @@ import {
   WamirTransactionCategory,
   WamirTransactionType,
 } from '@prisma/client';
+import { DocumentsExportService } from '../../../core/documents-export/documents-export.service';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { WamirTreasuryService } from '../treasury/treasury.service';
 import type { CreateWamirStudentDto, UpdateWamirStudentDto } from './students.dto';
+
+export type WamirAcademicDocumentType = 'FREQUENCY' | 'INTERNSHIP' | 'CERTIFICATE';
 
 const ENROLLMENT_FEE_MT = new Prisma.Decimal('250.00');
 
@@ -15,6 +18,7 @@ export class WamirStudentsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly treasuryService: WamirTreasuryService,
+    private readonly exportService: DocumentsExportService,
   ) {}
 
   async findAll(
@@ -151,6 +155,8 @@ export class WamirStudentsService {
         guardianEmail: dto.guardianEmail?.trim() || null,
         classId: schoolClass.id,
         enrollmentFeePaid: payNow,
+        discountPercent: new Prisma.Decimal(dto.discountPercent ?? 0),
+        discountReason: dto.discountReason?.trim() || null,
       },
       include: { schoolClass: { include: { course: true } } },
     });
@@ -234,8 +240,117 @@ export class WamirStudentsService {
         guardianEmail: dto.guardianEmail !== undefined ? dto.guardianEmail.trim() || null : undefined,
         classId: dto.classId,
         status: dto.status,
+        discountPercent:
+          dto.discountPercent !== undefined
+            ? new Prisma.Decimal(dto.discountPercent)
+            : undefined,
+        discountReason:
+          dto.discountReason !== undefined
+            ? dto.discountReason.trim() || null
+            : undefined,
       },
       include: { schoolClass: { include: { course: true } } },
     });
+  }
+
+  async generateStudentCardPdf(
+    organizationId: string,
+    studentId: string,
+  ): Promise<{ buffer: Buffer; filename: string }> {
+    const student = await this.prisma.wamirStudent.findFirst({
+      where: { id: studentId, organizationId },
+      include: { schoolClass: { include: { course: true } } },
+    });
+    if (!student) {
+      throw new NotFoundException('Aluno não encontrado.');
+    }
+
+    const verificationCode = `WAMIR-ID-${student.studentCode}-${student.schoolClass.academicYear}`;
+    const html = this.exportService.wrapCorporateHtml(
+      'Wamir International School — Vilankulo (Em frente ao campo polivalente)',
+      `Cartão Oficial de Estudante — ${student.studentCode}`,
+      `
+        <div class="box">
+          <p><strong>Código de Estudante:</strong> ${student.studentCode}</p>
+          <p><strong>Nome Completo:</strong> ${student.fullName}</p>
+          <p><strong>Data de Nascimento:</strong> ${this.exportService.formatDateMZ(student.birthDate)}</p>
+          <p><strong>Documento (${student.idDocumentType}):</strong> ${student.idDocumentNumber}</p>
+          <p><strong>Curso:</strong> ${student.schoolClass.course.name}</p>
+          <p><strong>Turma / Turno:</strong> ${student.schoolClass.name}${student.schoolClass.shift ? ` (${student.schoolClass.shift})` : ''}</p>
+          <p><strong>Ano Lectivo:</strong> ${student.schoolClass.academicYear}</p>
+          <p><strong>Encarregado de Educação:</strong> ${student.guardianName} (${student.guardianPhone})</p>
+          <p><strong>Estado da Matrícula:</strong> ${student.status === 'ACTIVE' ? 'Activo / Regular' : student.status}</p>
+          <p><strong>Código de Validação (QR):</strong> ${verificationCode}</p>
+        </div>
+      `,
+    );
+
+    const buffer = await this.exportService.generatePdfFromHtml(html);
+    return { buffer, filename: `cartao-estudante-${student.studentCode}.pdf` };
+  }
+
+  async generateAcademicDocumentPdf(
+    organizationId: string,
+    studentId: string,
+    docType: WamirAcademicDocumentType,
+  ): Promise<{ buffer: Buffer; filename: string }> {
+    const student = await this.prisma.wamirStudent.findFirst({
+      where: { id: studentId, organizationId },
+      include: {
+        schoolClass: { include: { course: true } },
+        tuitions: true,
+      },
+    });
+    if (!student) {
+      throw new NotFoundException('Aluno não encontrado.');
+    }
+
+    const overdueCount = student.tuitions.filter((t) => t.status === 'OVERDUE').length;
+    if (docType === 'CERTIFICATE' && overdueCount > 0) {
+      throw new BadRequestException(
+        `Não é possível emitir Certificado de Conclusão: o aluno possui ${overdueCount} propina(s) em atraso.`,
+      );
+    }
+
+    const docMeta: Record<
+      WamirAcademicDocumentType,
+      { title: string; slug: string; bodyText: string }
+    > = {
+      FREQUENCY: {
+        title: 'Declaração de Frequência',
+        slug: 'declaracao-frequencia',
+        bodyText: `A Direcção da Wamir International School declara, para os devidos efeitos legais, que o(a) estudante ${student.fullName}, portador(a) de ${student.idDocumentType} n.º ${student.idDocumentNumber}, encontra-se regularmente matriculado(a) sob o código ${student.studentCode} no curso de ${student.schoolClass.course.name}, turma ${student.schoolClass.name}${student.schoolClass.shift ? ` (${student.schoolClass.shift})` : ''}, no ano lectivo de ${student.schoolClass.academicYear}.`,
+      },
+      INTERNSHIP: {
+        title: 'Declaração para Estágio Profissional',
+        slug: 'declaracao-estagio',
+        bodyText: `Para efeitos de realização de Estágio Profissional, a Direcção Pedagógica da Wamir International School confirma que ${student.fullName} (código ${student.studentCode}), estudante do curso técnico-profissional de ${student.schoolClass.course.name}, turma ${student.schoolClass.name}, reúne os requisitos académicos e disciplinares para integrar programas de estágio supervisionado.`,
+      },
+      CERTIFICATE: {
+        title: 'Certificado de Conclusão de Curso',
+        slug: 'certificado-conclusao',
+        bodyText: `A Direcção da Wamir International School certifica que ${student.fullName}, portador(a) de ${student.idDocumentType} n.º ${student.idDocumentNumber} e código ${student.studentCode}, concluiu com aproveitamento o curso profissional de ${student.schoolClass.course.name}${student.schoolClass.course.durationMonths ? ` (${student.schoolClass.course.durationMonths} meses)` : ''}, referente ao ano lectivo de ${student.schoolClass.academicYear}, com situação financeira regularizada.`,
+      },
+    };
+
+    const meta = docMeta[docType] ?? docMeta.FREQUENCY;
+    const html = this.exportService.wrapCorporateHtml(
+      'Wamir International School — Vilankulo (Em frente ao campo polivalente)',
+      meta.title,
+      `
+        <div class="box">
+          <p><strong>Documento:</strong> ${meta.title}</p>
+          <p><strong>Estudante:</strong> ${student.fullName} (${student.studentCode})</p>
+          <p><strong>Identificação:</strong> ${student.idDocumentType} N.º ${student.idDocumentNumber}</p>
+          <p><strong>Curso:</strong> ${student.schoolClass.course.name}</p>
+          <p><strong>Turma / Ano Lectivo:</strong> ${student.schoolClass.name} — ${student.schoolClass.academicYear}</p>
+          <p><strong>Situação Financeira:</strong> ${overdueCount === 0 ? 'Regularizada (Sem atrasos)' : `${overdueCount} propina(s) em atraso`}</p>
+          <p><strong>Texto Oficial:</strong> ${meta.bodyText}</p>
+        </div>
+      `,
+    );
+
+    const buffer = await this.exportService.generatePdfFromHtml(html);
+    return { buffer, filename: `${meta.slug}-${student.studentCode}.pdf` };
   }
 }

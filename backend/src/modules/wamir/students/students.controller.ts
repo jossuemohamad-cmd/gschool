@@ -1,4 +1,5 @@
-import { Body, Controller, Get, Param, Patch, Post, Query } from '@nestjs/common';
+import { Body, Controller, Get, Param, Patch, Post, Query, Res } from '@nestjs/common';
+import type { Response } from 'express';
 import { Auditable } from '../../../core/audit/audit.interceptor';
 import { CurrentOrg } from '../../../core/organizations/decorators/current-org.decorator';
 import { Roles } from '../../../core/organizations/guards/roles.guard';
@@ -7,7 +8,10 @@ import {
   PayEnrollmentDto,
   UpdateWamirStudentDto,
 } from './students.dto';
-import { WamirStudentsService } from './students.service';
+import {
+  WamirStudentsService,
+  type WamirAcademicDocumentType,
+} from './students.service';
 
 @Controller('wamir/students')
 export class WamirStudentsController {
@@ -29,6 +33,40 @@ export class WamirStudentsController {
     @Query('search') search: string,
   ) {
     return this.studentsService.getGuardianStatement(organizationId, search);
+  }
+
+  @Get(':id/card')
+  async downloadCard(
+    @CurrentOrg() organizationId: string,
+    @Param('id') id: string,
+    @Res() res: Response,
+  ): Promise<void> {
+    const { buffer, filename } = await this.studentsService.generateStudentCardPdf(
+      organizationId,
+      id,
+    );
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', `inline; filename="${filename}"`);
+    res.send(buffer);
+  }
+
+  @Get(':id/document')
+  async downloadAcademicDocument(
+    @CurrentOrg() organizationId: string,
+    @Param('id') id: string,
+    @Query('type') type: WamirAcademicDocumentType = 'FREQUENCY',
+    @Res() res: Response,
+  ): Promise<void> {
+    const validType: WamirAcademicDocumentType =
+      type === 'INTERNSHIP' || type === 'CERTIFICATE' ? type : 'FREQUENCY';
+    const { buffer, filename } = await this.studentsService.generateAcademicDocumentPdf(
+      organizationId,
+      id,
+      validType,
+    );
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', `inline; filename="${filename}"`);
+    res.send(buffer);
   }
 
   @Get(':id')

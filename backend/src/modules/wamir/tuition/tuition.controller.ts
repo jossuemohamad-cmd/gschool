@@ -4,7 +4,7 @@ import type { Response } from 'express';
 import { Auditable } from '../../../core/audit/audit.interceptor';
 import { CurrentOrg } from '../../../core/organizations/decorators/current-org.decorator';
 import { Roles } from '../../../core/organizations/guards/roles.guard';
-import { GenerateTuitionsDto, PayTuitionDto } from './tuition.dto';
+import { ApplyFinesDto, GenerateTuitionsDto, PayTuitionDto } from './tuition.dto';
 import { WamirTuitionService } from './tuition.service';
 
 @Controller('wamir/tuition')
@@ -39,6 +39,16 @@ export class WamirTuitionController {
     return this.tuitionService.generateMonthlyTuitions(organizationId, dto);
   }
 
+  @Post('apply-fines')
+  @Roles('ADMIN_ESCOLA', 'TESOURARIA')
+  @Auditable('WamirTuition')
+  applyFines(
+    @CurrentOrg() organizationId: string,
+    @Body() dto: ApplyFinesDto,
+  ) {
+    return this.tuitionService.applyOverdueFines(organizationId, dto.finePercent ?? 10);
+  }
+
   @Get(':id/invoice')
   async downloadInvoice(
     @CurrentOrg() organizationId: string,
@@ -62,7 +72,7 @@ export class WamirTuitionController {
     @Param('id') id: string,
     @Body() dto: PayTuitionDto,
   ) {
-    return this.tuitionService.payTuition(organizationId, id, dto.paymentMethod);
+    return this.tuitionService.payTuition(organizationId, id, dto);
   }
 
   @Patch(':id/exempt')

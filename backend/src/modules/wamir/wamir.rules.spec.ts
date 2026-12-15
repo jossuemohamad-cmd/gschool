@@ -35,7 +35,7 @@ describe('Wamir International School — Regras de Negócio Obrigatórias', () =
   const exportService = {} as DocumentsExportService;
   const classesService = new WamirClassesService(prisma);
   const treasuryService = new WamirTreasuryService(prisma, exportService);
-  const studentsService = new WamirStudentsService(prisma, treasuryService);
+  const studentsService = new WamirStudentsService(prisma, treasuryService, exportService);
 
   beforeEach(() => {
     jest.clearAllMocks();
