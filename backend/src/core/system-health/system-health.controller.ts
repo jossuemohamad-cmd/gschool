@@ -215,6 +215,53 @@ export class SystemHealthService {
     });
     return { deleted: res.count };
   }
+
+  async factoryResetDatabase() {
+    const keepEmails = [
+      'jossuemohamad@gmail.com',
+      'admin@wamir.mz',
+      'admin@reiseguranca.mz',
+    ];
+
+    await this.prisma.wamirAttendance.deleteMany();
+    await this.prisma.wamirTransaction.deleteMany();
+    await this.prisma.wamirTuition.deleteMany();
+    await this.prisma.wamirCashRegister.deleteMany();
+    await this.prisma.wamirStudent.deleteMany();
+    await this.prisma.wamirClass.deleteMany();
+    await this.prisma.wamirCourse.deleteMany();
+    await this.prisma.wamirTrainer.deleteMany();
+    await this.prisma.wamirInventoryItem.deleteMany();
+
+    await this.prisma.reiScheduleAttendance.deleteMany();
+    await this.prisma.reiSupervisionVisit.deleteMany();
+    await this.prisma.reiIncident.deleteMany();
+    await this.prisma.reiAsset.deleteMany();
+    await this.prisma.reiPayroll.deleteMany();
+    await this.prisma.reiTraining.deleteMany();
+    await this.prisma.reiInvoiceFinance.deleteMany();
+    await this.prisma.reiSecurityPost.deleteMany();
+    await this.prisma.reiContract.deleteMany();
+    await this.prisma.reiClient.deleteMany();
+    await this.prisma.reiEmployee.deleteMany();
+    await this.prisma.reiBranch.deleteMany();
+    await this.prisma.reiTender.deleteMany();
+    await this.prisma.reiCompanyDocument.deleteMany();
+
+    await this.prisma.alert.deleteMany();
+    await this.prisma.auditLog.deleteMany();
+    await this.prisma.systemErrorLog.deleteMany();
+    await this.prisma.storedFile.deleteMany();
+
+    await this.prisma.user.deleteMany({
+      where: { email: { notIn: keepEmails } },
+    });
+
+    return {
+      ok: true,
+      remainingUsers: await this.prisma.user.count(),
+    };
+  }
 }
 
 @Controller('system')
@@ -257,6 +304,12 @@ export class SystemHealthController {
   @UseGuards(HoldingAdminGuard)
   clearResolved() {
     return this.healthService.clearResolvedErrors();
+  }
+
+  @Post('factory-reset')
+  @UseGuards(HoldingAdminGuard)
+  factoryReset() {
+    return this.healthService.factoryResetDatabase();
   }
 }
 

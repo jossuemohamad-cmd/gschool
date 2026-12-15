@@ -187,8 +187,9 @@ export function HoldingAdminConsole({
   const [resetTarget, setResetTarget] = useState<GlobalUserRow | null>(null);
   const [resetPassword, setResetPassword] = useState('');
 
-  // Suspend / activate confirm
+  // Suspend / activate confirm & Factory reset confirm
   const [toggleTarget, setToggleTarget] = useState<GlobalUserRow | null>(null);
+  const [confirmResetOpen, setConfirmResetOpen] = useState(false);
 
   const activeCompanyCode: OrganizationCode | null =
     section === 'wamir' ? 'WAMIR' : section === 'rei' ? 'REI_SEGURANCA' : null;
@@ -334,6 +335,23 @@ export function HoldingAdminConsole({
     mutationFn: () => apiFetch('/system/errors/resolved', { method: 'DELETE' }),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ['holding'] });
+    },
+  });
+
+  const factoryResetMutation = useMutation({
+    mutationFn: () => apiFetch<{ ok: boolean; remainingUsers: number }>('/system/factory-reset', { method: 'POST' }),
+    onSuccess: (res) => {
+      setConfirmResetOpen(false);
+      setErrorMsg(null);
+      setInfoMsg(
+        `Base de dados zerada com sucesso! Restam apenas os ${res.remainingUsers} utilizadores principais.`,
+      );
+      queryClient.clear();
+      void refetchHealth();
+    },
+    onError: (err) => {
+      setConfirmResetOpen(false);
+      if (err instanceof ApiError) setErrorMsg(err.message);
     },
   });
 
@@ -800,20 +818,30 @@ export function HoldingAdminConsole({
           {/* SECÇÃO 1: SAÚDE DO SISTEMA (100% TÉCNICA — SEM ALERTAS DE PROPINAS/BIS) */}
           {section === 'health' ? (
             <div className="space-y-6">
-              <div className="flex items-center justify-between">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 text-xs font-semibold">
                   <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
                   Monitorização Técnica em Tempo Real
                 </span>
-                <button
-                  type="button"
-                  onClick={() => void refetchHealth()}
-                  disabled={healthFetching}
-                  className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#082147] hover:underline"
-                >
-                  <RefreshCw className={`w-3.5 h-3.5 ${healthFetching ? 'animate-spin' : ''}`} />
-                  Actualizar diagnóstico
-                </button>
+                <div className="flex items-center gap-3">
+                  <button
+                    type="button"
+                    onClick={() => void refetchHealth()}
+                    disabled={healthFetching}
+                    className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#082147] hover:underline"
+                  >
+                    <RefreshCw className={`w-3.5 h-3.5 ${healthFetching ? 'animate-spin' : ''}`} />
+                    Actualizar diagnóstico
+                  </button>
+                  <Button
+                    variant="danger"
+                    className="h-8 px-3 text-xs"
+                    onClick={() => setConfirmResetOpen(true)}
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    <span>Zerar Dados da BD</span>
+                  </Button>
+                </div>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
@@ -1440,6 +1468,17 @@ export function HoldingAdminConsole({
           </div>
         </form>
       </Modal>
+
+      <ConfirmModal
+        open={confirmResetOpen}
+        onClose={() => setConfirmResetOpen(false)}
+        onConfirm={() => factoryResetMutation.mutate()}
+        title="Zerar Todos os Dados da Base de Dados"
+        message="ATENÇÃO: Esta acção apaga definitivamente todos os registos operacionais (alunos, cursos, propinas, caixa, funcionários, contratos, postos, facturas, logs e utilizadores extra), mantendo apenas as 2 empresas e os 3 utilizadores principais (Super Admin, admin@wamir.mz e admin@reiseguranca.mz). Deseja continuar?"
+        confirmLabel="Confirmar e Zerar BD"
+        variant="danger"
+        loading={factoryResetMutation.isPending}
+      />
 
       <ConfirmModal
         open={Boolean(toggleTarget)}
