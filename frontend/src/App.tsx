@@ -23,6 +23,7 @@ import { Badge } from './components/ui/Badge';
 import { Button } from './components/ui/Button';
 import { Modal } from './components/ui/Modal';
 import { apiFetch } from './lib/api';
+import { getUserPermissions } from './lib/rbac';
 import { AuthProvider, useAuth } from './modules/auth/AuthContext';
 import { AuditLogsPage } from './modules/auth/AuditLogsPage';
 import { LoginPage } from './modules/auth/LoginPage';
@@ -84,37 +85,21 @@ function AuthenticatedWorkspace(): JSX.Element {
   }
 
   const activeOrgCode = user.activeOrganization.code;
-  const canViewUsersMenu =
-    user.isHoldingAdmin ||
-    user.roles.some((r) =>
-      ['ADMIN_ESCOLA', 'DIRECTOR_ESCOLA', 'DIRECTOR_EXECUTIVO', 'DIR_ADMINISTRATIVA'].includes(
-        r.roleCode,
-      ),
-    );
-  const canViewAuditMenu =
-    canViewUsersMenu || user.roles.some((r) => r.roleCode === 'DIR_FINANCEIRA');
+  const perms = getUserPermissions(user);
 
   const adminNav: NavItem[] = [
-    ...(canViewUsersMenu
-      ? [
-          {
-            id: 'users',
-            label: 'Utilizadores & Perfis',
-            group: 'Administração',
-            icon: <UserCog className="w-4 h-4" strokeWidth={1.75} />,
-          },
-        ]
-      : []),
-    ...(canViewAuditMenu
-      ? [
-          {
-            id: 'audit',
-            label: 'Auditoria',
-            group: 'Administração',
-            icon: <History className="w-4 h-4" strokeWidth={1.75} />,
-          },
-        ]
-      : []),
+    {
+      id: 'users',
+      label: 'Utilizadores & Perfis',
+      group: 'Administração',
+      icon: <UserCog className="w-4 h-4" strokeWidth={1.75} />,
+    },
+    {
+      id: 'audit',
+      label: 'Auditoria',
+      group: 'Administração',
+      icon: <History className="w-4 h-4" strokeWidth={1.75} />,
+    },
   ];
 
   const wamirNav: NavItem[] = [
@@ -221,7 +206,8 @@ function AuthenticatedWorkspace(): JSX.Element {
     ...adminNav,
   ];
 
-  const navItems = activeOrgCode === 'WAMIR' ? wamirNav : reiNav;
+  const allNavItems = activeOrgCode === 'WAMIR' ? wamirNav : reiNav;
+  const navItems = allNavItems.filter((item) => perms.allowedNavIds.has(item.id));
   const activeItem = navItems.find((item) => item.id === activeNavId) ?? navItems[0];
 
   const renderContent = (): JSX.Element => {

@@ -9,6 +9,7 @@ import {
   ShieldCheck,
   X,
 } from 'lucide-react';
+import { getUserPermissions } from '../../lib/rbac';
 import type { UserSession } from '../../types/common';
 
 export interface NavItem {
@@ -242,7 +243,9 @@ export function AppShell({
 
             <div className="hidden sm:flex flex-col items-end border-l border-slate-200 pl-3">
               <span className="text-sm font-medium text-slate-800">{user.name}</span>
-              <span className="text-xs text-slate-500">{user.email}</span>
+              <span className="text-[11px] text-slate-500">
+                {getUserPermissions(user).roleLabel}
+              </span>
             </div>
 
             <button

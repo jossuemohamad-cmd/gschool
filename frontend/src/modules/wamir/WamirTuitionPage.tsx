@@ -8,6 +8,8 @@ import { DataTable, type ColumnDef } from '../../components/ui/DataTable';
 import { Input } from '../../components/ui/Input';
 import { Modal } from '../../components/ui/Modal';
 import { ApiError, apiFetch, downloadAuthenticatedFile, uploadStorageFile } from '../../lib/api';
+import { getUserPermissions } from '../../lib/rbac';
+import { useAuth } from '../auth/AuthContext';
 import { formatCurrencyMT, formatDateMZ } from '../../utils/formatters';
 import type {
   WamirClassItem,
@@ -36,6 +38,10 @@ function buildWhatsAppReminderUrl(t: WamirTuitionItem): string {
 
 export function WamirTuitionPage(): JSX.Element {
   const queryClient = useQueryClient();
+  const { user } = useAuth();
+  const perms = user ? getUserPermissions(user) : null;
+  const canManageCash = perms?.canManageCash ?? false;
+  const canExemptTuition = perms?.canExemptTuition ?? false;
   const [refMonth, setRefMonth] = useState(new Date().toISOString().slice(0, 7));
   const [filterCourseId, setFilterCourseId] = useState('');
   const [filterClassId, setFilterClassId] = useState('');
@@ -233,13 +239,15 @@ export function WamirTuitionPage(): JSX.Element {
         <div className="flex flex-wrap items-center gap-2">
           {t.status === 'PENDING' || t.status === 'OVERDUE' ? (
             <>
-              <Button
-                className="h-8 px-2.5 text-xs"
-                onClick={() => openPayModal(t)}
-                disabled={payMutation.isPending}
-              >
-                Liquidar
-              </Button>
+              {canManageCash ? (
+                <Button
+                  className="h-8 px-2.5 text-xs"
+                  onClick={() => openPayModal(t)}
+                  disabled={payMutation.isPending}
+                >
+                  Liquidar
+                </Button>
+              ) : null}
               <a
                 href={buildWhatsAppReminderUrl(t)}
                 target="_blank"
@@ -250,14 +258,16 @@ export function WamirTuitionPage(): JSX.Element {
                 <MessageCircle className="w-3.5 h-3.5" strokeWidth={2} />
                 <span>WhatsApp</span>
               </a>
-              <Button
-                variant="secondary"
-                className="h-8 px-2.5 text-xs"
-                onClick={() => setConfirmAction({ type: 'exempt', tuition: t })}
-                disabled={exemptMutation.isPending}
-              >
-                Isentar
-              </Button>
+              {canExemptTuition ? (
+                <Button
+                  variant="secondary"
+                  className="h-8 px-2.5 text-xs"
+                  onClick={() => setConfirmAction({ type: 'exempt', tuition: t })}
+                  disabled={exemptMutation.isPending}
+                >
+                  Isentar
+                </Button>
+              ) : null}
             </>
           ) : (
             <span className="text-xs text-slate-400 whitespace-nowrap">
@@ -295,19 +305,21 @@ export function WamirTuitionPage(): JSX.Element {
         <p className="text-xs sm:text-sm text-slate-500">
           Controlo mensal com bolsas/descontos, multas automáticas, pagamentos parciais e cobrança via WhatsApp.
         </p>
-        <div className="flex flex-wrap items-center gap-2">
-          <Button
-            variant="secondary"
-            onClick={() => applyFinesMutation.mutate()}
-            disabled={applyFinesMutation.isPending}
-          >
-            <AlertTriangle className="w-4 h-4 text-amber-600" strokeWidth={1.75} />
-            Aplicar Multas (10%)
-          </Button>
-          <Button onClick={() => generateMutation.mutate()} disabled={generateMutation.isPending}>
-            Gerar Propinas ({refMonth})
-          </Button>
-        </div>
+        {canManageCash ? (
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              variant="secondary"
+              onClick={() => applyFinesMutation.mutate()}
+              disabled={applyFinesMutation.isPending}
+            >
+              <AlertTriangle className="w-4 h-4 text-amber-600" strokeWidth={1.75} />
+              Aplicar Multas (10%)
+            </Button>
+            <Button onClick={() => generateMutation.mutate()} disabled={generateMutation.isPending}>
+              Gerar Propinas ({refMonth})
+            </Button>
+          </div>
+        ) : null}
       </div>
 
       {errorMsg ? (

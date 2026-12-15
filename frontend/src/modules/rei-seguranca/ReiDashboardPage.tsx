@@ -1,15 +1,17 @@
-import { useMemo, useState } from 'react';
+import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import {
   AlertTriangle,
   BarChart3,
+  CheckCircle2,
   DollarSign,
   Download,
   FileText,
   MapPin,
   PieChart,
-  Receipt,
+  RefreshCw,
   Shield,
+  ShieldAlert,
   Users,
 } from 'lucide-react';
 import {
@@ -18,133 +20,130 @@ import {
   DonutChartCard,
   SmoothAreaChartCard,
   formatCompactMT,
-  type AreaSeriesPoint,
   type DonutSegment,
 } from '../../components/dashboard/DashboardWidgets';
 import { apiFetch, downloadAuthenticatedFile } from '../../lib/api';
-import { formatCurrencyMT, formatMonthLabel, getInitials } from '../../utils/formatters';
-import type {
-  ReiBranchItem,
-  ReiContractItem,
-  ReiDashboardSummary,
-  ReiInvoiceItem,
-} from './rei.types';
+import { getUserPermissions } from '../../lib/rbac';
+import { useAuth } from '../auth/AuthContext';
+import {
+  formatCurrencyMT,
+  formatDateMZ,
+  formatMonthLabel,
+  getInitials,
+} from '../../utils/formatters';
+import type { ReiBranchItem } from './rei.types';
 
 interface ReiDashboardPageProps {
   onNavigate?: (navId: string) => void;
 }
 
+type PeriodKey = 'today' | 'month' | '6m' | 'year';
+
+interface ReiLiveDashboardResponse {
+  generatedAt: string;
+  period: PeriodKey;
+  lockedBranchId: string | null;
+  canViewFinancials: boolean;
+  totalGuards: number;
+  totalEmployees: number;
+  biExpiringCount: number;
+  totalClients: number;
+  activeContracts: number;
+  activePosts: number;
+  totalBranches: number;
+  monthlyRevenue: string;
+  monthlyExpense: string;
+  netProfit: string;
+  clientDebts: string;
+  pendingPayrolls: number;
+  monthlyIncidents: number;
+  tendersInPrep: number;
+  expiringContracts: number;
+  todayAttendance: {
+    present: number;
+    absent: number;
+    substituted: number;
+    total: number;
+  };
+  sparklines: {
+    revenue: number[];
+    expense: number[];
+    incidents: number[];
+  };
+  monthlySeries: Array<{
+    month: string;
+    revenue: number;
+    expense: number;
+    incidents: number;
+  }>;
+  contractsByType: Array<{ type: string; monthlyValue: number; count: number }>;
+  topContracts: Array<{
+    id: string;
+    referenceCode: string;
+    clientName: string;
+    guardsCount: number;
+    monthlyValue: string;
+    endDate: string;
+    expiringSoon: boolean;
+  }>;
+  recentIncidents: Array<{
+    id: string;
+    title: string;
+    severity: string;
+    postName: string;
+    province: string;
+    occurredAt: string;
+  }>;
+  branchCoverage: Array<{
+    id: string;
+    name: string;
+    province: string;
+    postsCount: number;
+    employeesCount: number;
+  }>;
+}
+
+const PERIOD_LABELS: Record<PeriodKey, string> = {
+  today: 'Hoje',
+  month: 'Este Mês',
+  '6m': '6 Meses',
+  year: 'Este Ano',
+};
+
+const DONUT_COLORS = ['#0B5E7D', '#1580C7', '#60B3EB'];
+
 export function ReiDashboardPage({ onNavigate }: ReiDashboardPageProps): JSX.Element {
-  const [branchId, setBranchId] = useState('');
+  const { user } = useAuth();
+  const perms = user ? getUserPermissions(user) : null;
+  const [branchId, setBranchId] = useState(perms?.lockedBranchId ?? '');
+  const [period, setPeriod] = useState<PeriodKey>('month');
   const [exporting, setExporting] = useState(false);
+
+  const effectiveBranchId = perms?.lockedBranchId ?? branchId;
 
   const { data: branches = [] } = useQuery({
     queryKey: ['rei', 'branches'],
     queryFn: () => apiFetch<ReiBranchItem[]>('/rei/branches'),
   });
 
-  const { data } = useQuery({
-    queryKey: ['rei', 'dashboard', branchId],
-    queryFn: () =>
-      apiFetch<ReiDashboardSummary>(
-        `/rei/dashboard${branchId ? `?branchId=${branchId}` : ''}`,
-      ),
+  const { data, isFetching, refetch } = useQuery({
+    queryKey: ['rei', 'dashboard', effectiveBranchId, period],
+    queryFn: () => {
+      const qs = new URLSearchParams({ period });
+      if (effectiveBranchId) qs.set('branchId', effectiveBranchId);
+      return apiFetch<ReiLiveDashboardResponse>(`/rei/dashboard?${qs.toString()}`);
+    },
+    refetchInterval: 30_000,
   });
 
-  const { data: contracts = [] } = useQuery({
-    queryKey: ['rei', 'contracts'],
-    queryFn: () => apiFetch<ReiContractItem[]>('/rei/contracts'),
-  });
-
-  const { data: invoices = [] } = useQuery({
-    queryKey: ['rei', 'invoices', '', '', branchId],
-    queryFn: () =>
-      apiFetch<ReiInvoiceItem[]>(
-        `/rei/finance/invoices${branchId ? `?branchId=${branchId}` : ''}`,
-      ),
-  });
-
-  const stats = useMemo(() => {
-    const monthMap = new Map<string, { rev: number; exp: number }>();
-    for (const inv of invoices) {
-      const ym = inv.dueDate.slice(0, 7);
-      const cur = monthMap.get(ym) ?? { rev: 0, exp: 0 };
-      const amt = Number.parseFloat(inv.amount);
-      if (inv.type === 'REVENUE') cur.rev += amt;
-      else cur.exp += amt;
-      monthMap.set(ym, cur);
-    }
-
-    const sortedMonths = Array.from(monthMap.entries())
-      .sort(([a], [b]) => a.localeCompare(b))
-      .slice(-8);
-
-    const revNum = Number.parseFloat(data?.monthlyRevenue ?? '0');
-    const expNum = Number.parseFloat(data?.monthlyExpense ?? '0');
-    const netNum = Number.parseFloat(data?.netProfit ?? '0');
-    const debtsNum = Number.parseFloat(data?.clientDebts ?? '0');
-
-    const revenueSeries: AreaSeriesPoint[] =
-      sortedMonths.length > 0
-        ? sortedMonths.map(([m, v]) => ({ label: formatMonthLabel(m), value: v.rev }))
-        : [{ label: 'Atual', value: revNum }];
-
-    const expenseSeries: AreaSeriesPoint[] =
-      sortedMonths.length > 0
-        ? sortedMonths.map(([m, v]) => ({ label: formatMonthLabel(m), value: v.exp }))
-        : [{ label: 'Atual', value: expNum }];
-
-    // Donut: Contratos por Modalidade de Segurança (ou Receitas por Categoria)
-    const secTotals: Record<string, number> = {
-      ARMADA: 0,
-      NAO_ARMADA: 0,
-      MISTA: 0,
-    };
-    for (const c of contracts) {
-      if (c.status === 'ENCERRADO') continue;
-      secTotals[c.securityType] =
-        (secTotals[c.securityType] ?? 0) + Number.parseFloat(c.monthlyValue);
-    }
-    const contractsMonthlyTotal = Object.values(secTotals).reduce((a, b) => a + b, 0);
-
-    const donutSegments: DonutSegment[] = [
-      { label: 'Segurança Armada', value: secTotals.ARMADA, color: '#0B5E7D' },
-      { label: 'Segurança Mista', value: secTotals.MISTA, color: '#1580C7' },
-      { label: 'Não Armada', value: secTotals.NAO_ARMADA, color: '#60B3EB' },
-    ];
-
-    const topContracts = [...contracts]
-      .filter((c) => c.status !== 'ENCERRADO')
-      .sort((a, b) => Number.parseFloat(b.monthlyValue) - Number.parseFloat(a.monthlyValue))
-      .slice(0, 4);
-
-    const recentInvoices = invoices.slice(0, 4);
-
-    const totalBranchPosts = branches.reduce(
-      (sum, b) => sum + (b._count?.securityPosts ?? 0),
-      0,
-    );
-
-    return {
-      revNum,
-      expNum,
-      netNum,
-      debtsNum,
-      revenueSeries,
-      expenseSeries,
-      contractsMonthlyTotal,
-      donutSegments,
-      topContracts,
-      recentInvoices,
-      totalBranchPosts,
-    };
-  }, [invoices, contracts, branches, data]);
+  const canViewFinancials = data?.canViewFinancials ?? perms?.canViewFinancials ?? false;
+  const isLockedBranch = Boolean(perms?.lockedBranchId || data?.lockedBranchId);
 
   const handleExportCashflow = async (): Promise<void> => {
     setExporting(true);
     try {
       const qs = new URLSearchParams({ format: 'pdf' });
-      if (branchId) qs.set('branchId', branchId);
+      if (effectiveBranchId) qs.set('branchId', effectiveBranchId);
       await downloadAuthenticatedFile(
         `/rei/finance/reports/cashflow?${qs.toString()}`,
         'fluxo-caixa-rei-seguranca.pdf',
@@ -154,27 +153,72 @@ export function ReiDashboardPage({ onNavigate }: ReiDashboardPageProps): JSX.Ele
     }
   };
 
-  const sparkRev =
-    stats.revenueSeries.length >= 2
-      ? stats.revenueSeries.map((p) => p.value)
-      : [42, 48, 46, 54, 58, 65];
+  const monthlySeries = data?.monthlySeries ?? [];
+  const donutSegments: DonutSegment[] = (data?.contractsByType ?? []).map((c, idx) => ({
+    label: c.type,
+    value: canViewFinancials ? c.monthlyValue : c.count,
+    color: DONUT_COLORS[idx % DONUT_COLORS.length],
+  }));
+  const donutTotal = donutSegments.reduce((s, x) => s + x.value, 0);
+
+  const totalBranchPosts = (data?.branchCoverage ?? []).reduce((s, b) => s + b.postsCount, 0);
+  const att = data?.todayAttendance ?? { present: 0, absent: 0, substituted: 0, total: 0 };
+
+  const updatedTime = data?.generatedAt
+    ? new Date(data.generatedAt).toLocaleTimeString('pt-MZ', {
+        hour: '2-digit',
+        minute: '2-digit',
+        second: '2-digit',
+      })
+    : '—';
 
   return (
     <div className="space-y-6">
-      {/* Cabeçalho estilo Executivo */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
-        <p className="text-xs sm:text-sm text-slate-500">
-          Monitorização de contratos, vigilantes, postos operacionais e receitas por delegação.
-        </p>
+      {/* Barra de Controlo em Tempo Real + Filtro de Delegação + Período */}
+      <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-2.5 text-xs text-slate-500">
+          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 font-semibold">
+            <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
+            Tempo Real
+          </span>
+          <span>Actualizado às {updatedTime}</span>
+          <button
+            type="button"
+            onClick={() => void refetch()}
+            disabled={isFetching}
+            className="inline-flex items-center gap-1 text-[#0B5E7D] hover:underline font-medium"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${isFetching ? 'animate-spin' : ''}`} />
+            Actualizar
+          </button>
+        </div>
 
-        <div className="flex flex-wrap items-center gap-2.5">
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="inline-flex rounded-full bg-slate-100 p-1 text-xs font-medium">
+            {(['today', 'month', '6m', 'year'] as const).map((p) => (
+              <button
+                key={p}
+                type="button"
+                onClick={() => setPeriod(p)}
+                className={`px-3 py-1 rounded-full transition-colors ${
+                  period === p
+                    ? 'bg-[#0B5E7D] text-white shadow-sm'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                {PERIOD_LABELS[p]}
+              </button>
+            ))}
+          </div>
+
           <select
-            value={branchId}
+            value={effectiveBranchId}
+            disabled={isLockedBranch}
             onChange={(e) => setBranchId(e.target.value)}
-            className="h-10 px-3.5 rounded-full border border-slate-300 bg-white text-xs font-medium text-slate-700 focus:outline-none focus:ring-2 focus:ring-[#1580C7]"
+            className="h-9 px-3 rounded-full border border-slate-300 bg-white text-xs font-medium text-slate-700 disabled:bg-slate-100 disabled:text-slate-500"
             aria-label="Filtrar por Delegação"
           >
-            <option value="">Todas as Delegações</option>
+            {!isLockedBranch ? <option value="">Todas as Delegações</option> : null}
             {branches.map((b) => (
               <option key={b.id} value={b.id}>
                 {b.province} — {b.name}
@@ -182,44 +226,63 @@ export function ReiDashboardPage({ onNavigate }: ReiDashboardPageProps): JSX.Ele
             ))}
           </select>
 
-          <button
-            type="button"
-            onClick={() => void handleExportCashflow()}
-            disabled={exporting}
-            className="inline-flex items-center justify-center gap-2 h-10 px-5 rounded-full bg-[#0B5E7D] hover:bg-[#094D67] text-white text-xs font-semibold shadow-sm transition-colors disabled:opacity-60"
-          >
-            <Download className="w-4 h-4 text-[#7DD3FC]" strokeWidth={2} />
-            {exporting ? 'A gerar PDF...' : 'Fluxo de Caixa PDF'}
-          </button>
+          {canViewFinancials ? (
+            <button
+              type="button"
+              onClick={() => void handleExportCashflow()}
+              disabled={exporting}
+              className="inline-flex items-center justify-center gap-2 h-9 px-4 rounded-full bg-[#0B5E7D] hover:bg-[#094D67] text-white text-xs font-semibold shadow-sm transition-colors disabled:opacity-60"
+            >
+              <Download className="w-3.5 h-3.5 text-[#7DD3FC]" strokeWidth={2} />
+              {exporting ? 'A gerar...' : 'Fluxo de Caixa PDF'}
+            </button>
+          ) : null}
         </div>
       </div>
 
-      {/* Linha 1: 4 Cards KPI (1º em Destaque Azul Oficial Rei Segurança) */}
+      {/* Linha 1: 4 KPIs Adaptados ao Perfil (Financeiro/Executivo vs Operacional/Campo) */}
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
-        <DashboardMetricCard
-          featured
-          featuredBgClass="bg-gradient-to-br from-[#0B5E7D] to-[#1580C7] text-white"
-          iconBadgeClass="bg-[#1580C7]/10 text-[#1580C7]"
-          label="Receitas do Mês"
-          value={formatCurrencyMT(stats.revNum)}
-          trendText={`Líquido: ${formatCompactMT(stats.netNum)}`}
-          trendTone={stats.netNum >= 0 ? 'positive' : 'negative'}
-          icon={<DollarSign className="w-5 h-5 text-white" strokeWidth={2} />}
-          sparkline={sparkRev}
-          sparkStrokeHex="#7DD3FC"
-          sparkFillHex="#FFFFFF"
-          onClick={() => onNavigate?.('finance')}
-        />
+        {canViewFinancials ? (
+          <DashboardMetricCard
+            featured
+            featuredBgClass="bg-gradient-to-br from-[#0B5E7D] to-[#1580C7] text-white"
+            iconBadgeClass="bg-[#1580C7]/10 text-[#1580C7]"
+            label={`Receitas (${PERIOD_LABELS[period]})`}
+            value={formatCurrencyMT(data?.monthlyRevenue ?? 0)}
+            trendText={`Resultado Líquido: ${formatCompactMT(Number(data?.netProfit ?? 0))}`}
+            trendTone={Number(data?.netProfit ?? 0) >= 0 ? 'positive' : 'negative'}
+            icon={<DollarSign className="w-5 h-5 text-white" strokeWidth={2} />}
+            sparkline={data?.sparklines.revenue ?? [0, 0]}
+            sparkStrokeHex="#7DD3FC"
+            sparkFillHex="#FFFFFF"
+            onClick={() => onNavigate?.('finance')}
+          />
+        ) : (
+          <DashboardMetricCard
+            featured
+            featuredBgClass="bg-gradient-to-br from-[#0B5E7D] to-[#1580C7] text-white"
+            iconBadgeClass="bg-[#1580C7]/10 text-[#1580C7]"
+            label="Presenças Registadas Hoje"
+            value={`${att.present} / ${att.total}`}
+            trendText={`${att.absent} falta(s) • ${att.substituted} substituição(ões)`}
+            trendTone={att.absent > 0 ? 'negative' : 'positive'}
+            icon={<CheckCircle2 className="w-5 h-5 text-white" strokeWidth={2} />}
+            sparkline={data?.sparklines.incidents ?? [0, 0]}
+            sparkStrokeHex="#7DD3FC"
+            sparkFillHex="#FFFFFF"
+            onClick={() => onNavigate?.('operations')}
+          />
+        )}
 
         <DashboardMetricCard
           featuredBgClass="bg-[#0B5E7D]"
           iconBadgeClass="bg-[#1580C7]/10 text-[#1580C7]"
           label="Vigilantes Activos"
           value={data?.totalGuards ?? 0}
-          trendText={`Total efectivo: ${data?.totalEmployees ?? 0} funcionários`}
-          trendTone="positive"
+          trendText={`Efectivo: ${data?.totalEmployees ?? 0} • ${data?.biExpiringCount ?? 0} BI(s) a expirar`}
+          trendTone={(data?.biExpiringCount ?? 0) > 0 ? 'negative' : 'positive'}
           icon={<Users className="w-5 h-5" strokeWidth={2} />}
-          sparkline={[20, 24, 23, 28, 30, Math.max(data?.totalGuards ?? 32, 25)]}
+          sparkline={data?.sparklines.incidents ?? [0, 0]}
           sparkStrokeHex="#1580C7"
           sparkFillHex="#1580C7"
           onClick={() => onNavigate?.('hr')}
@@ -228,180 +291,221 @@ export function ReiDashboardPage({ onNavigate }: ReiDashboardPageProps): JSX.Ele
         <DashboardMetricCard
           featuredBgClass="bg-[#0B5E7D]"
           iconBadgeClass="bg-[#0B5E7D]/10 text-[#0B5E7D]"
-          label="Contratos Activos"
-          value={data?.activeContracts ?? 0}
-          trendText={`${data?.activePosts ?? 0} postos • ${data?.expiringContracts ?? 0} a vencer (60d)`}
-          trendTone={data?.expiringContracts ? 'negative' : 'positive'}
+          label="Postos & Contratos"
+          value={`${data?.activePosts ?? 0} postos`}
+          trendText={`${data?.activeContracts ?? 0} contratos • ${data?.expiringContracts ?? 0} a vencer (60d)`}
+          trendTone={(data?.expiringContracts ?? 0) > 0 ? 'negative' : 'positive'}
           icon={<Shield className="w-5 h-5" strokeWidth={2} />}
-          sparkline={[6, 8, 9, 10, 12, Math.max(data?.activeContracts ?? 12, 8)]}
+          sparkline={data?.sparklines.revenue ?? [0, 0]}
           sparkStrokeHex="#0B5E7D"
           sparkFillHex="#0B5E7D"
-          onClick={() => onNavigate?.('contracts')}
+          onClick={() => onNavigate?.(canViewFinancials ? 'contracts' : 'operations')}
         />
 
-        <DashboardMetricCard
-          featuredBgClass="bg-[#0B5E7D]"
-          iconBadgeClass="bg-amber-50 text-amber-700"
-          label="Dívidas de Clientes"
-          value={formatCurrencyMT(stats.debtsNum)}
-          trendText={`${data?.pendingPayrolls ?? 0} folhas pendentes • ${data?.monthlyIncidents ?? 0} ocorrências`}
-          trendTone={stats.debtsNum > 0 ? 'negative' : 'positive'}
-          icon={<AlertTriangle className="w-5 h-5" strokeWidth={2} />}
-          sparkline={[14, 12, 16, 11, 13, 10]}
-          sparkStrokeHex="#D97706"
-          sparkFillHex="#F59E0B"
-          onClick={() => onNavigate?.('finance')}
-        />
+        {canViewFinancials ? (
+          <DashboardMetricCard
+            featuredBgClass="bg-[#0B5E7D]"
+            iconBadgeClass="bg-amber-50 text-amber-700"
+            label="Dívidas & Salários"
+            value={formatCurrencyMT(data?.clientDebts ?? 0)}
+            trendText={`${data?.pendingPayrolls ?? 0} folhas pendentes • ${data?.monthlyIncidents ?? 0} ocorrências`}
+            trendTone={Number(data?.clientDebts ?? 0) > 0 ? 'negative' : 'positive'}
+            icon={<AlertTriangle className="w-5 h-5" strokeWidth={2} />}
+            sparkline={data?.sparklines.expense ?? [0, 0]}
+            sparkStrokeHex="#D97706"
+            sparkFillHex="#F59E0B"
+            onClick={() => onNavigate?.('finance')}
+          />
+        ) : (
+          <DashboardMetricCard
+            featuredBgClass="bg-[#0B5E7D]"
+            iconBadgeClass="bg-rose-50 text-rose-700"
+            label={`Ocorrências (${PERIOD_LABELS[period]})`}
+            value={data?.monthlyIncidents ?? 0}
+            trendText={`${data?.totalBranches ?? 0} delegação(ões) monitorizada(s)`}
+            trendTone={(data?.monthlyIncidents ?? 0) > 0 ? 'negative' : 'positive'}
+            icon={<ShieldAlert className="w-5 h-5" strokeWidth={2} />}
+            sparkline={data?.sparklines.incidents ?? [0, 0]}
+            sparkStrokeHex="#E11D48"
+            sparkFillHex="#FB7185"
+            onClick={() => onNavigate?.('supervision')}
+          />
+        )}
       </div>
 
-      {/* Linha 2: Gráfico de Área (8 cols) + Gráfico Donut (4 cols) */}
+      {/* Linha 2: Gráfico Principal (8 cols) + Donut (4 cols) */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
         <div className="lg:col-span-8">
-          <SmoothAreaChartCard
-            title="Visão Geral Financeira"
-            subtitle="Evolução mensal de facturação emitida e despesas operacionais"
-            icon={<BarChart3 className="w-4 h-4 text-[#1580C7]" strokeWidth={2} />}
-            iconBgClass="bg-[#1580C7]/10"
-            periodLabel={branchId ? 'Delegação' : 'Global'}
-            seriesA={{
-              label: 'Receitas',
-              data: stats.revenueSeries,
-              strokeHex: '#1580C7',
-              fillHex: '#1580C7',
-            }}
-            seriesB={{
-              label: 'Despesas',
-              data: stats.expenseSeries,
-              strokeHex: '#0B5E7D',
-              fillHex: '#0B5E7D',
-            }}
-            activePillClass="bg-[#0B5E7D] text-white shadow-sm"
-            tooltipBgClass="fill-[#0B5E7D]"
-          />
+          {canViewFinancials ? (
+            <SmoothAreaChartCard
+              title="Visão Geral Financeira"
+              subtitle="Evolução real de facturação emitida vs despesas operacionais"
+              icon={<BarChart3 className="w-4 h-4 text-[#1580C7]" strokeWidth={2} />}
+              iconBgClass="bg-[#1580C7]/10"
+              periodLabel={PERIOD_LABELS[period]}
+              seriesA={{
+                label: 'Receitas',
+                data: monthlySeries.map((m) => ({
+                  label: formatMonthLabel(m.month),
+                  value: m.revenue,
+                })),
+                strokeHex: '#1580C7',
+                fillHex: '#1580C7',
+              }}
+              seriesB={{
+                label: 'Despesas',
+                data: monthlySeries.map((m) => ({
+                  label: formatMonthLabel(m.month),
+                  value: m.expense,
+                })),
+                strokeHex: '#0B5E7D',
+                fillHex: '#0B5E7D',
+              }}
+              activePillClass="bg-[#0B5E7D] text-white shadow-sm"
+              tooltipBgClass="fill-[#0B5E7D]"
+            />
+          ) : (
+            <SmoothAreaChartCard
+              title="Evolução de Ocorrências Operacionais"
+              subtitle="Registo mensal de incidentes reportados nos postos"
+              icon={<ShieldAlert className="w-4 h-4 text-[#1580C7]" strokeWidth={2} />}
+              iconBgClass="bg-[#1580C7]/10"
+              periodLabel={PERIOD_LABELS[period]}
+              isCurrency={false}
+              seriesA={{
+                label: 'Ocorrências',
+                data: monthlySeries.map((m) => ({
+                  label: formatMonthLabel(m.month),
+                  value: m.incidents,
+                })),
+                strokeHex: '#1580C7',
+                fillHex: '#1580C7',
+              }}
+              activePillClass="bg-[#0B5E7D] text-white shadow-sm"
+              tooltipBgClass="fill-[#0B5E7D]"
+            />
+          )}
         </div>
 
         <div className="lg:col-span-4">
           <DonutChartCard
-            title="Carteira por Modalidade"
-            periodLabel="Mensal"
-            centerLabel="Carteira Mensal"
-            centerValue={formatCompactMT(stats.contractsMonthlyTotal)}
+            title="Contratos por Modalidade"
+            periodLabel="Activos"
+            centerLabel={canViewFinancials ? 'Carteira Mensal' : 'Total Contratos'}
+            centerValue={canViewFinancials ? formatCompactMT(donutTotal) : `${donutTotal}`}
             icon={<PieChart className="w-4 h-4 text-[#0B5E7D]" strokeWidth={2} />}
             iconBgClass="bg-[#1580C7]/10"
-            segments={stats.donutSegments}
+            segments={donutSegments}
           />
         </div>
       </div>
 
-      {/* Linha 3: 3 Cards Operacionais (Top Contratos, Últimas Facturas, Delegações) */}
+      {/* Linha 3: 3 Cards Operacionais */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-        {/* Card 1: Contratos Principais */}
-        <div className="bg-white border border-slate-200/80 rounded-2xl p-5 shadow-sm">
-          <DashboardCardHeader
-            title="Contratos Principais"
-            icon={<FileText className="w-4 h-4 text-[#0B5E7D]" strokeWidth={2} />}
-            iconBgClass="bg-[#1580C7]/10"
-            actionLabel="Ver todos"
-            onAction={() => onNavigate?.('contracts')}
-          />
-
-          {stats.topContracts.length === 0 ? (
-            <p className="text-xs text-slate-500 py-6 text-center">Nenhum contrato activo.</p>
-          ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs">
-                <thead>
-                  <tr className="text-slate-400 border-b border-slate-100">
-                    <th className="pb-2 font-medium">Cliente</th>
-                    <th className="pb-2 font-medium text-center">Vigil.</th>
-                    <th className="pb-2 font-medium text-right">Mensalidade</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {stats.topContracts.map((ct) => (
-                    <tr key={ct.id} className="hover:bg-slate-50/70">
-                      <td className="py-2.5 pr-2">
-                        <div className="flex items-center gap-2.5">
-                          <span className="w-7 h-7 rounded-lg bg-[#1580C7]/10 text-[#0B5E7D] font-bold text-[10px] flex items-center justify-center shrink-0">
-                            {getInitials(ct.client.name)}
-                          </span>
-                          <div className="min-w-0">
-                            <p className="font-medium text-slate-800 truncate max-w-[140px]">
-                              {ct.client.name}
-                            </p>
-                            <p className="text-[10px] text-slate-400 whitespace-nowrap">
-                              {ct.referenceCode}
-                            </p>
-                          </div>
-                        </div>
-                      </td>
-                      <td className="py-2.5 text-center font-semibold text-slate-700 tabular-nums">
-                        {ct.guardsCount}
-                      </td>
-                      <td className="py-2.5 text-right font-semibold text-[#0B5E7D] tabular-nums whitespace-nowrap">
-                        {formatCompactMT(Number.parseFloat(ct.monthlyValue))}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </div>
-
-        {/* Card 2: Últimas Facturas & Lançamentos */}
-        <div className="bg-white border border-slate-200/80 rounded-2xl p-5 shadow-sm">
-          <DashboardCardHeader
-            title="Últimas Facturas"
-            icon={<Receipt className="w-4 h-4 text-[#1580C7]" strokeWidth={2} />}
-            iconBgClass="bg-[#1580C7]/10"
-            actionLabel="Ver todos"
-            onAction={() => onNavigate?.('finance')}
-          />
-
-          {stats.recentInvoices.length === 0 ? (
-            <p className="text-xs text-slate-500 py-6 text-center">
-              Ainda sem facturas emitidas.
-            </p>
-          ) : (
-            <div className="space-y-3">
-              {stats.recentInvoices.map((inv) => {
-                const label = inv.contract?.client?.name ?? inv.category;
-                const statusBadge =
-                  inv.status === 'PAID'
-                    ? { text: 'Pago', cls: 'bg-emerald-50 text-emerald-700' }
-                    : inv.status === 'OVERDUE'
-                      ? { text: 'Vencido', cls: 'bg-rose-50 text-rose-700' }
-                      : { text: 'Pendente', cls: 'bg-amber-50 text-amber-700' };
-
-                return (
+        {/* Card 1: Contratos Principais (se financeiro) OU Presenças Hoje (se operacional) */}
+        {canViewFinancials ? (
+          <div className="bg-white border border-slate-200/80 rounded-2xl p-5 shadow-sm">
+            <DashboardCardHeader
+              title="Contratos Principais"
+              icon={<FileText className="w-4 h-4 text-[#0B5E7D]" strokeWidth={2} />}
+              iconBgClass="bg-[#1580C7]/10"
+              actionLabel="Ver todos"
+              onAction={() => onNavigate?.('contracts')}
+            />
+            {(data?.topContracts ?? []).length === 0 ? (
+              <p className="text-xs text-slate-500 py-6 text-center">Nenhum contrato activo.</p>
+            ) : (
+              <div className="space-y-2.5">
+                {(data?.topContracts ?? []).map((ct) => (
                   <div
-                    key={inv.id}
-                    className="flex items-center justify-between gap-2 py-1.5 border-b border-slate-100 last:border-0"
+                    key={ct.id}
+                    className="flex items-center justify-between gap-2 py-1.5 border-b border-slate-100 last:border-0 text-xs"
                   >
                     <div className="flex items-center gap-2.5 min-w-0">
-                      <span className="w-8 h-8 rounded-full bg-[#1580C7]/10 text-[#0B5E7D] text-[11px] font-bold flex items-center justify-center shrink-0">
-                        {getInitials(label)}
+                      <span className="w-7 h-7 rounded-lg bg-[#1580C7]/10 text-[#0B5E7D] font-bold text-[10px] flex items-center justify-center shrink-0">
+                        {getInitials(ct.clientName, 'RS')}
                       </span>
                       <div className="min-w-0">
-                        <p className="text-xs font-semibold text-slate-800 truncate">{label}</p>
-                        <p className="text-[11px] text-slate-400 truncate whitespace-nowrap">
-                          {inv.invoiceNumber}
+                        <p className="font-medium text-slate-800 truncate">{ct.clientName}</p>
+                        <p className="text-[10px] text-slate-400">
+                          {ct.referenceCode} • {ct.guardsCount} vigil.
+                          {ct.expiringSoon ? ' • A vencer!' : ''}
                         </p>
                       </div>
                     </div>
-
-                    <div className="flex items-center gap-2 shrink-0">
-                      <span className="text-xs font-bold text-slate-900 tabular-nums whitespace-nowrap">
-                        {formatCompactMT(Number.parseFloat(inv.amount))}
-                      </span>
-                      <span className={`px-2 py-0.5 rounded-full text-[10px] font-semibold ${statusBadge.cls}`}>
-                        {statusBadge.text}
-                      </span>
-                    </div>
+                    <span className="font-semibold text-[#0B5E7D] tabular-nums whitespace-nowrap shrink-0">
+                      {formatCompactMT(Number(ct.monthlyValue))}
+                    </span>
                   </div>
-                );
-              })}
+                ))}
+              </div>
+            )}
+          </div>
+        ) : (
+          <div className="bg-white border border-slate-200/80 rounded-2xl p-5 shadow-sm">
+            <DashboardCardHeader
+              title="Escala & Presenças Hoje"
+              icon={<CheckCircle2 className="w-4 h-4 text-[#0B5E7D]" strokeWidth={2} />}
+              iconBgClass="bg-[#1580C7]/10"
+              actionLabel="Escalas"
+              onAction={() => onNavigate?.('operations')}
+            />
+            <div className="grid grid-cols-3 gap-2 pt-2">
+              <div className="rounded-xl bg-emerald-50 border border-emerald-200/70 p-3 text-center">
+                <p className="text-lg font-bold text-emerald-700 tabular-nums">{att.present}</p>
+                <p className="text-[11px] text-emerald-800">Presentes</p>
+              </div>
+              <div className="rounded-xl bg-rose-50 border border-rose-200/70 p-3 text-center">
+                <p className="text-lg font-bold text-rose-700 tabular-nums">{att.absent}</p>
+                <p className="text-[11px] text-rose-800">Faltas</p>
+              </div>
+              <div className="rounded-xl bg-amber-50 border border-amber-200/70 p-3 text-center">
+                <p className="text-lg font-bold text-amber-700 tabular-nums">{att.substituted}</p>
+                <p className="text-[11px] text-amber-800">Substit.</p>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Card 2: Ocorrências Recentes em Campo */}
+        <div className="bg-white border border-slate-200/80 rounded-2xl p-5 shadow-sm">
+          <DashboardCardHeader
+            title="Ocorrências Recentes"
+            icon={<ShieldAlert className="w-4 h-4 text-[#1580C7]" strokeWidth={2} />}
+            iconBgClass="bg-[#1580C7]/10"
+            actionLabel="Supervisão"
+            onAction={() => onNavigate?.('supervision')}
+          />
+
+          {(data?.recentIncidents ?? []).length === 0 ? (
+            <div className="py-6 text-center text-xs text-emerald-700 flex flex-col items-center gap-1.5">
+              <CheckCircle2 className="w-6 h-6 text-emerald-500" />
+              <span>Sem ocorrências críticas registadas.</span>
+            </div>
+          ) : (
+            <div className="space-y-2.5">
+              {(data?.recentIncidents ?? []).map((inc) => (
+                <div
+                  key={inc.id}
+                  className="flex items-center justify-between gap-2 py-1.5 border-b border-slate-100 last:border-0 text-xs"
+                >
+                  <div className="min-w-0">
+                    <p className="font-semibold text-slate-800 truncate">{inc.title}</p>
+                    <p className="text-[11px] text-slate-400 truncate">
+                      {inc.postName} ({inc.province}) • {formatDateMZ(inc.occurredAt)}
+                    </p>
+                  </div>
+                  <span
+                    className={`px-2 py-0.5 rounded-full text-[10px] font-semibold shrink-0 ${
+                      inc.severity === 'CRITICA' || inc.severity === 'ALTA'
+                        ? 'bg-rose-50 text-rose-700'
+                        : 'bg-amber-50 text-amber-700'
+                    }`}
+                  >
+                    {inc.severity}
+                  </span>
+                </div>
+              ))}
             </div>
           )}
         </div>
@@ -417,16 +521,14 @@ export function ReiDashboardPage({ onNavigate }: ReiDashboardPageProps): JSX.Ele
               onAction={() => onNavigate?.('operations')}
             />
 
-            {branches.length === 0 ? (
+            {(data?.branchCoverage ?? []).length === 0 ? (
               <p className="text-xs text-slate-500 py-6 text-center">Nenhuma delegação activa.</p>
             ) : (
               <div className="space-y-3">
-                {branches.slice(0, 4).map((b, idx) => {
-                  const posts = b._count?.securityPosts ?? 0;
-                  const emps = b._count?.employees ?? 0;
+                {(data?.branchCoverage ?? []).slice(0, 4).map((b, idx) => {
                   const pct =
-                    stats.totalBranchPosts > 0
-                      ? Math.round((posts / stats.totalBranchPosts) * 100)
+                    totalBranchPosts > 0
+                      ? Math.round((b.postsCount / totalBranchPosts) * 100)
                       : 0;
                   const barColor = idx % 2 === 0 ? '#1580C7' : '#0B5E7D';
                   return (
@@ -436,7 +538,7 @@ export function ReiDashboardPage({ onNavigate }: ReiDashboardPageProps): JSX.Ele
                           {b.province} — {b.name}
                         </span>
                         <span className="text-[11px] font-semibold text-[#0B5E7D] tabular-nums shrink-0 ml-2">
-                          {posts} postos • {emps} func.
+                          {b.postsCount} postos • {b.employeesCount} func.
                         </span>
                       </div>
                       <div className="w-full h-2 rounded-full bg-slate-100 overflow-hidden">

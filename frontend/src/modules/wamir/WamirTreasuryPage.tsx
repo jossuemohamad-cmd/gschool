@@ -9,6 +9,8 @@ import { DataTable, type ColumnDef } from '../../components/ui/DataTable';
 import { Input } from '../../components/ui/Input';
 import { Modal } from '../../components/ui/Modal';
 import { ApiError, apiFetch, downloadAuthenticatedFile } from '../../lib/api';
+import { getUserPermissions } from '../../lib/rbac';
+import { useAuth } from '../auth/AuthContext';
 import { formatCurrencyMT, formatDateMZ } from '../../utils/formatters';
 import type {
   WamirCashRegisterItem,
@@ -20,6 +22,8 @@ import { WAMIR_PAYMENT_METHODS } from './wamir.utils';
 
 export function WamirTreasuryPage(): JSX.Element {
   const queryClient = useQueryClient();
+  const { user } = useAuth();
+  const canManageCash = user ? getUserPermissions(user).canManageCash : false;
   const [txModalOpen, setTxModalOpen] = useState(false);
   const [confirmCloseOpen, setConfirmCloseOpen] = useState(false);
   const [reportType, setReportType] = useState<
@@ -202,36 +206,38 @@ export function WamirTreasuryPage(): JSX.Element {
           <Button variant="secondary" onClick={() => setHistoryOpen(true)}>
             Histórico de Caixas
           </Button>
-          {!isOpen ? (
-            <>
-              <input
-                type="number"
-                step="0.01"
-                value={openingBalance}
-                onChange={(e) => setOpeningBalance(e.target.value)}
-                className="h-10 w-36 px-3 rounded-md border border-slate-300 text-sm"
-                placeholder="Saldo inicial"
-              />
-              <Button onClick={() => openMutation.mutate()} disabled={openMutation.isPending}>
-                <Unlock className="w-4 h-4" strokeWidth={1.75} />
-                <span>Abrir Caixa</span>
-              </Button>
-            </>
-          ) : (
-            <>
-              <Button variant="secondary" onClick={() => setTxModalOpen(true)}>
-                Registar Movimento
-              </Button>
-              <Button
-                variant="danger"
-                onClick={() => setConfirmCloseOpen(true)}
-                disabled={closeMutation.isPending}
-              >
-                <Lock className="w-4 h-4" strokeWidth={1.75} />
-                <span>Fechar Caixa</span>
-              </Button>
-            </>
-          )}
+          {canManageCash ? (
+            !isOpen ? (
+              <>
+                <input
+                  type="number"
+                  step="0.01"
+                  value={openingBalance}
+                  onChange={(e) => setOpeningBalance(e.target.value)}
+                  className="h-10 w-36 px-3 rounded-md border border-slate-300 text-sm"
+                  placeholder="Saldo inicial"
+                />
+                <Button onClick={() => openMutation.mutate()} disabled={openMutation.isPending}>
+                  <Unlock className="w-4 h-4" strokeWidth={1.75} />
+                  <span>Abrir Caixa</span>
+                </Button>
+              </>
+            ) : (
+              <>
+                <Button variant="secondary" onClick={() => setTxModalOpen(true)}>
+                  Registar Movimento
+                </Button>
+                <Button
+                  variant="danger"
+                  onClick={() => setConfirmCloseOpen(true)}
+                  disabled={closeMutation.isPending}
+                >
+                  <Lock className="w-4 h-4" strokeWidth={1.75} />
+                  <span>Fechar Caixa</span>
+                </Button>
+              </>
+            )
+          ) : null}
         </div>
       </div>
 

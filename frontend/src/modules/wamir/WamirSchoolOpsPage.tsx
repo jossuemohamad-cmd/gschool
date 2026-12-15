@@ -17,6 +17,8 @@ import { DataTable, type ColumnDef } from '../../components/ui/DataTable';
 import { Input } from '../../components/ui/Input';
 import { Modal } from '../../components/ui/Modal';
 import { ApiError, apiFetch } from '../../lib/api';
+import { getUserPermissions } from '../../lib/rbac';
+import { useAuth } from '../auth/AuthContext';
 import { formatCurrencyMT } from '../../utils/formatters';
 import type {
   WamirAttendanceItem,
@@ -32,7 +34,11 @@ type OpsTab = 'attendance' | 'trainers' | 'inventory';
 
 export function WamirSchoolOpsPage(): JSX.Element {
   const queryClient = useQueryClient();
-  const [tab, setTab] = useState<OpsTab>('attendance');
+  const { user } = useAuth();
+  const perms = user ? getUserPermissions(user) : null;
+  const canManageAttendance = perms?.canManageAttendance ?? true;
+  const canManageCash = perms?.canManageCash ?? true;
+  const [tab, setTab] = useState<OpsTab>(canManageAttendance ? 'attendance' : 'inventory');
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [infoMsg, setInfoMsg] = useState<string | null>(null);
 
@@ -250,19 +256,22 @@ export function WamirSchoolOpsPage(): JSX.Element {
     {
       key: 'actions',
       header: 'Acções',
-      render: (t) => (
-        <Button
-          className="h-8 px-2.5 text-xs"
-          onClick={() => {
-            setPayTrainerTarget(t);
-            setPayTrainerAmount(t.monthlyFee);
-            setPayTrainerRef('');
-          }}
-        >
-          <Wallet className="w-3.5 h-3.5" strokeWidth={1.75} />
-          <span>Pagar Honorários</span>
-        </Button>
-      ),
+      render: (t) =>
+        canManageCash ? (
+          <Button
+            className="h-8 px-2.5 text-xs"
+            onClick={() => {
+              setPayTrainerTarget(t);
+              setPayTrainerAmount(t.monthlyFee);
+              setPayTrainerRef('');
+            }}
+          >
+            <Wallet className="w-3.5 h-3.5" strokeWidth={1.75} />
+            <span>Pagar Honorários</span>
+          </Button>
+        ) : (
+          <span className="text-xs text-slate-400">Só Tesouraria</span>
+        ),
     },
   ];
 
@@ -326,10 +335,12 @@ export function WamirSchoolOpsPage(): JSX.Element {
         <div className="inline-flex rounded-xl bg-slate-100 p-1 text-xs font-medium self-start">
           {(
             [
-              { id: 'attendance', label: 'Assiduidade', icon: ClipboardCheck },
-              { id: 'trainers', label: 'Formadores', icon: Users },
-              { id: 'inventory', label: 'Material & Stock', icon: Package },
-            ] as const
+              ...(canManageAttendance
+                ? [{ id: 'attendance' as const, label: 'Assiduidade', icon: ClipboardCheck }]
+                : []),
+              { id: 'trainers' as const, label: 'Formadores', icon: Users },
+              { id: 'inventory' as const, label: 'Material & Stock', icon: Package },
+            ]
           ).map((item) => {
             const Icon = item.icon;
             const active = tab === item.id;
