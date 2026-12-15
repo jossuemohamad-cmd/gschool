@@ -137,8 +137,15 @@ export function LoginPage(): JSX.Element {
   }
 
   return (
-    <div className="min-h-screen bg-[#F8FAFC] flex flex-col items-center justify-between px-4 py-10">
-      <div className="w-full max-w-3xl my-auto">
+    <div
+      className="min-h-screen relative bg-[#F8FAFC] bg-cover bg-center bg-no-repeat flex flex-col items-center justify-between px-4 py-10"
+      style={{ backgroundImage: "url('/login-bg.jpg')" }}
+    >
+      <div
+        className="pointer-events-none absolute inset-0 bg-gradient-to-b from-white/55 via-white/35 to-white/65"
+        aria-hidden="true"
+      />
+      <div className="relative z-10 w-full max-w-3xl my-auto">
         {!selected ? (
           <div className="space-y-8">
             <div className="text-center">
@@ -153,7 +160,7 @@ export function LoginPage(): JSX.Element {
                   key={portal.key}
                   type="button"
                   onClick={() => handleSelectPortal(portal)}
-                  className={`group relative bg-white rounded-2xl border border-slate-200 p-7 text-left shadow-sm hover:shadow-md transition-all flex flex-col justify-between min-h-[240px] focus:outline-none focus:ring-2 ${portal.ringClass}`}
+                  className={`group relative bg-white/95 backdrop-blur-md rounded-2xl border border-white/80 p-7 text-left shadow-[0_12px_36px_rgba(15,23,42,0.08)] hover:shadow-[0_16px_44px_rgba(15,23,42,0.13)] transition-all flex flex-col justify-between min-h-[240px] focus:outline-none focus:ring-2 ${portal.ringClass}`}
                 >
                   {lastPortal === portal.key ? (
                     <span className="absolute top-4 right-4 inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 text-[11px] font-semibold">
@@ -193,7 +200,7 @@ export function LoginPage(): JSX.Element {
           </div>
         ) : (
           <div className="max-w-sm mx-auto">
-            <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-6 sm:p-7">
+            <div className="bg-white/95 backdrop-blur-md rounded-2xl border border-white/80 shadow-[0_12px_36px_rgba(15,23,42,0.10)] p-6 sm:p-7">
               <button
                 type="button"
                 onClick={() => {
@@ -302,7 +309,7 @@ export function LoginPage(): JSX.Element {
       </div>
 
       {/* Rodapé minimalista */}
-      <footer className="mt-8 flex flex-wrap items-center justify-center gap-x-4 gap-y-2 text-xs text-slate-400">
+      <footer className="relative z-10 mt-8 px-4 py-2 rounded-full bg-white/80 backdrop-blur-md border border-white/80 shadow-sm flex flex-wrap items-center justify-center gap-x-4 gap-y-2 text-xs text-slate-500">
         <span>Suporte: +258 84 123 4567</span>
         <span aria-hidden="true">•</span>
         <button
