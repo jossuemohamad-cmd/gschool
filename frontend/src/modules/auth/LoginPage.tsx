@@ -146,9 +146,24 @@ function LoginBackgroundDecor(): JSX.Element {
   );
 }
 
+const LAST_PORTAL_KEY = 'plataforma_holding_last_portal';
+type PortalKey = OrganizationCode | 'HOLDING';
+
+function readLastPortal(): PortalKey | null {
+  try {
+    const val = window.localStorage.getItem(LAST_PORTAL_KEY);
+    if (val === 'WAMIR' || val === 'REI_SEGURANCA' || val === 'HOLDING') return val;
+  } catch {
+    // ignore storage errors
+  }
+  return null;
+}
+
 export function LoginPage(): JSX.Element {
   const { login, verifyTwoFactor } = useAuth();
+  const [lastPortal] = useState<PortalKey | null>(() => readLastPortal());
   const [selectedOrg, setSelectedOrg] = useState<CompanyCardConfig | null>(null);
+  const [selectedPortalKey, setSelectedPortalKey] = useState<PortalKey | null>(null);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [tempToken, setTempToken] = useState<string | null>(null);
@@ -156,13 +171,23 @@ export function LoginPage(): JSX.Element {
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
-  function handleSelectCompany(company: CompanyCardConfig): void {
+  function handleSelectCompany(company: CompanyCardConfig, portalKey?: PortalKey): void {
     setSelectedOrg(company);
+    setSelectedPortalKey(portalKey ?? company.code);
     setEmail('');
     setPassword('');
     setTempToken(null);
     setTotpCode('');
     setErrorMessage(null);
+  }
+
+  function persistLastPortal(): void {
+    if (!selectedPortalKey) return;
+    try {
+      window.localStorage.setItem(LAST_PORTAL_KEY, selectedPortalKey);
+    } catch {
+      // ignore storage errors
+    }
   }
 
   async function handleLoginSubmit(event: FormEvent<HTMLFormElement>): Promise<void> {
@@ -173,6 +198,7 @@ export function LoginPage(): JSX.Element {
 
     try {
       const response = await login(email, password, selectedOrg.code);
+      persistLastPortal();
       if (response.requiresTwoFactor && response.tempToken) {
         setTempToken(response.tempToken);
       }
@@ -257,12 +283,20 @@ export function LoginPage(): JSX.Element {
                         className="max-h-20 w-auto object-contain"
                       />
                     </div>
-                    <span
-                      className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-semibold shrink-0 ${company.badgeClass}`}
-                    >
-                      {company.badgeIcon}
-                      <span>{company.sector}</span>
-                    </span>
+                    <div className="flex flex-col items-end gap-1.5 shrink-0">
+                      <span
+                        className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-semibold ${company.badgeClass}`}
+                      >
+                        {company.badgeIcon}
+                        <span>{company.sector}</span>
+                      </span>
+                      {lastPortal === company.code ? (
+                        <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 text-[11px] font-semibold">
+                          <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
+                          Último acesso
+                        </span>
+                      ) : null}
+                    </div>
                   </div>
 
                   {/* Title, Location, Tagline */}
@@ -439,20 +473,32 @@ export function LoginPage(): JSX.Element {
           <button
             type="button"
             onClick={() => {
-              handleSelectCompany({
-                ...COMPANIES[0],
-                name: 'Administração Holding',
-                sector: 'Super Admin Único',
-                placeholderEmail: 'director@holding.mz',
-                buttonClass: 'bg-[#082147] hover:bg-[#051630] text-white',
-              });
+              handleSelectCompany(
+                {
+                  ...COMPANIES[0],
+                  name: 'Administração Holding',
+                  sector: 'Super Admin Único',
+                  placeholderEmail: 'director@holding.mz',
+                  buttonClass: 'bg-[#082147] hover:bg-[#051630] text-white',
+                },
+                'HOLDING',
+              );
             }}
             className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#082147] hover:text-[#1580C7] transition-colors"
           >
             <ShieldCheck className="w-4 h-4 text-[#B59449]" strokeWidth={2} />
             <span>Administração Holding</span>
+            {lastPortal === 'HOLDING' ? (
+              <span className="ml-1 px-2 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 text-[10px] font-semibold">
+                Último acesso
+              </span>
+            ) : null}
           </button>
         </div>
+
+        <p className="mt-4 text-center text-[11px] text-slate-400">
+          Acesso reservado a utilizadores autorizados • Política de Privacidade • Termos de Utilização
+        </p>
       </div>
     </div>
   );
