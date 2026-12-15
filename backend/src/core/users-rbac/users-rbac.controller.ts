@@ -17,6 +17,7 @@ import {
 import { OrganizationCode } from '@prisma/client';
 import * as bcrypt from 'bcryptjs';
 import {
+  IsArray,
   IsBoolean,
   IsEmail,
   IsEnum,
@@ -25,6 +26,7 @@ import {
   IsString,
   MinLength,
 } from 'class-validator';
+import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { Auditable } from '../audit/audit.interceptor';
 import {
@@ -57,6 +59,11 @@ export class CreateOrganizationUserDto {
   @IsOptional()
   @IsString({ message: 'ID de delegação inválido.' })
   branchId?: string;
+
+  @IsOptional()
+  @IsArray({ message: 'As permissões devem ser uma lista de códigos.' })
+  @IsString({ each: true, message: 'Cada permissão deve ser texto.' })
+  permissions?: string[];
 }
 
 export class UpdateUserStatusDto {
@@ -76,6 +83,11 @@ export class UpdateUserRoleDto {
   @IsOptional()
   @IsEnum(OrganizationCode, { message: 'Instituição inválida.' })
   organizationCode?: OrganizationCode;
+
+  @IsOptional()
+  @IsArray({ message: 'As permissões devem ser uma lista de códigos.' })
+  @IsString({ each: true, message: 'Cada permissão deve ser texto.' })
+  permissions?: string[];
 }
 
 export class ResetUserPasswordDto {
@@ -173,6 +185,7 @@ export class UsersRbacService {
       roleCode: r.roleCode,
       branchId: r.branchId,
       branchLabel: r.branchId ? (branchMap.get(r.branchId) ?? null) : null,
+      permissions: Array.isArray(r.permissions) ? (r.permissions as string[]) : null,
       organizationId: r.organizationId,
       organizationCode: r.organization.code,
       organizationName: r.organization.name,
@@ -251,6 +264,7 @@ export class UsersRbacService {
         organizationId: targetOrgId,
         roleCode: dto.roleCode.trim().toUpperCase(),
         branchId: dto.branchId || null,
+        permissions: dto.permissions ? (dto.permissions as Prisma.InputJsonValue) : Prisma.JsonNull,
       },
     });
 
@@ -305,6 +319,10 @@ export class UsersRbacService {
       data: {
         roleCode: dto.roleCode.trim().toUpperCase(),
         branchId: dto.branchId === '' ? null : (dto.branchId ?? null),
+        permissions:
+          dto.permissions !== undefined
+            ? (dto.permissions as Prisma.InputJsonValue)
+            : undefined,
       },
     });
   }

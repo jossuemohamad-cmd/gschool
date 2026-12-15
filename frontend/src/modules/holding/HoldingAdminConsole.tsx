@@ -3,19 +3,27 @@ import type { FormEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Activity,
-  AlertTriangle,
+  Bug,
+  CheckCircle2,
+  Copy,
   Database,
+  ExternalLink,
   GraduationCap,
   History,
   KeyRound,
   LogOut,
+  Menu,
+  PanelLeftClose,
+  PanelLeftOpen,
   Pencil,
   Plus,
   RefreshCw,
   Server,
   Shield,
   ShieldCheck,
+  Trash2,
   Users,
+  X,
 } from 'lucide-react';
 import { Badge } from '../../components/ui/Badge';
 import { Button } from '../../components/ui/Button';
@@ -24,6 +32,11 @@ import { DataTable, type ColumnDef } from '../../components/ui/DataTable';
 import { Input } from '../../components/ui/Input';
 import { Modal } from '../../components/ui/Modal';
 import { ApiError, apiFetch } from '../../lib/api';
+import {
+  REI_PERMISSION_OPTIONS,
+  WAMIR_PERMISSION_OPTIONS,
+  getDefaultPermissionsForRole,
+} from '../../lib/rbac';
 import type { OrganizationCode, UserSession } from '../../types/common';
 import { formatDateMZ } from '../../utils/formatters';
 
@@ -34,7 +47,8 @@ interface HoldingAdminConsoleProps {
   onLogout: () => void;
 }
 
-type ConsoleTab = 'health' | 'users' | 'audit';
+type ConsoleSection = 'health' | 'errors' | 'wamir' | 'rei';
+type CompanySubTab = 'users' | 'audit';
 
 interface GlobalHealthResponse {
   checkedAt: string;
@@ -45,26 +59,20 @@ interface GlobalHealthResponse {
   memoryUsedMb: number;
   memoryTotalMb: number;
   users: { total: number; active: number; suspended: number; with2FA: number };
+  errors: { openCount: number; last24h: number };
   wamir: {
+    usersCount: number;
     activeStudents: number;
-    overdueTuitions: number;
     openCashRegisters: number;
     totalTransactions: number;
   };
   rei: {
+    usersCount: number;
     activeEmployees: number;
     activeContracts: number;
     activePosts: number;
     branches: number;
   };
-  unresolvedAlerts: Array<{
-    id: string;
-    type: string;
-    message: string;
-    dueDate: string;
-    organizationCode: OrganizationCode;
-    organizationName: string;
-  }>;
   recentAuditLogs: Array<{
     id: string;
     action: string;
@@ -89,9 +97,24 @@ interface GlobalUserRow {
   roleCode: string;
   branchId: string | null;
   branchLabel: string | null;
+  permissions: string[] | null;
   organizationId: string;
   organizationCode: OrganizationCode;
   organizationName: string;
+  createdAt: string;
+}
+
+interface SystemErrorRow {
+  id: string;
+  source: string;
+  organizationCode: OrganizationCode | null;
+  userEmail: string | null;
+  method: string | null;
+  path: string | null;
+  statusCode: number | null;
+  message: string;
+  stackTrace: string | null;
+  resolved: boolean;
   createdAt: string;
 }
 
@@ -131,26 +154,34 @@ export function HoldingAdminConsole({
   onLogout,
 }: HoldingAdminConsoleProps): JSX.Element {
   const queryClient = useQueryClient();
-  const [tab, setTab] = useState<ConsoleTab>('health');
-  const [orgFilter, setOrgFilter] = useState<OrganizationCode | ''>('');
-  const [auditOrgFilter, setAuditOrgFilter] = useState<OrganizationCode | ''>('');
+  const [section, setSection] = useState<ConsoleSection>('health');
+  const [companySubTab, setCompanySubTab] = useState<CompanySubTab>('users');
+  const [collapsed, setCollapsed] = useState(false);
+  const [drawerOpen, setDrawerOpen] = useState(false);
   const [switchingOrg, setSwitchingOrg] = useState<OrganizationCode | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [infoMsg, setInfoMsg] = useState<string | null>(null);
 
+  // Error logs filters & selection
+  const [errOrgFilter, setErrOrgFilter] = useState<OrganizationCode | ''>('');
+  const [errStatusFilter, setErrStatusFilter] = useState<'false' | 'true' | ''>('false');
+  const [selectedError, setSelectedError] = useState<SystemErrorRow | null>(null);
+  const [copiedId, setCopiedId] = useState<string | null>(null);
+
   // Create user modal
-  const [createOpen, setCreateOpen] = useState(false);
-  const [newOrg, setNewOrg] = useState<OrganizationCode>('WAMIR');
+  const [createOrg, setCreateOrg] = useState<OrganizationCode | null>(null);
   const [newName, setNewName] = useState('');
   const [newEmail, setNewEmail] = useState('');
   const [newPassword, setNewPassword] = useState('');
-  const [newRole, setNewRole] = useState('TESOURARIA');
+  const [newRole, setNewRole] = useState('');
   const [newBranchId, setNewBranchId] = useState('');
+  const [newPerms, setNewPerms] = useState<string[]>([]);
 
-  // Edit role modal
+  // Edit role + checkboxes modal
   const [editTarget, setEditTarget] = useState<GlobalUserRow | null>(null);
   const [editRole, setEditRole] = useState('');
   const [editBranchId, setEditBranchId] = useState('');
+  const [editPerms, setEditPerms] = useState<string[]>([]);
 
   // Reset password modal
   const [resetTarget, setResetTarget] = useState<GlobalUserRow | null>(null);
@@ -159,30 +190,47 @@ export function HoldingAdminConsole({
   // Suspend / activate confirm
   const [toggleTarget, setToggleTarget] = useState<GlobalUserRow | null>(null);
 
+  const activeCompanyCode: OrganizationCode | null =
+    section === 'wamir' ? 'WAMIR' : section === 'rei' ? 'REI_SEGURANCA' : null;
+
   const {
     data: health,
     isFetching: healthFetching,
     refetch: refetchHealth,
   } = useQuery({
-    queryKey: ['holding', 'system-health', auditOrgFilter],
+    queryKey: ['holding', 'system-health', activeCompanyCode ?? ''],
     queryFn: () =>
       apiFetch<GlobalHealthResponse>(
-        `/system/health${auditOrgFilter ? `?auditOrg=${auditOrgFilter}` : ''}`,
+        `/system/health${activeCompanyCode ? `?auditOrg=${activeCompanyCode}` : ''}`,
       ),
     refetchInterval: 30_000,
   });
 
-  const { data: globalUsers = [] } = useQuery({
-    queryKey: ['holding', 'users-all', orgFilter],
+  const { data: companyUsers = [] } = useQuery({
+    queryKey: ['holding', 'users', activeCompanyCode],
     queryFn: () =>
-      apiFetch<GlobalUserRow[]>(
-        `/users/all${orgFilter ? `?organizationCode=${orgFilter}` : ''}`,
-      ),
+      apiFetch<GlobalUserRow[]>(`/users/all?organizationCode=${activeCompanyCode}`),
+    enabled: Boolean(activeCompanyCode),
   });
 
   const { data: reiBranches = [] } = useQuery({
     queryKey: ['holding', 'rei-branches'],
     queryFn: () => apiFetch<BranchOption[]>('/users/branches'),
+  });
+
+  const {
+    data: systemErrors = [],
+    refetch: refetchErrors,
+  } = useQuery({
+    queryKey: ['holding', 'system-errors', errStatusFilter, errOrgFilter],
+    queryFn: () => {
+      const qs = new URLSearchParams();
+      if (errStatusFilter) qs.set('resolved', errStatusFilter);
+      if (errOrgFilter) qs.set('organizationCode', errOrgFilter);
+      const q = qs.toString();
+      return apiFetch<SystemErrorRow[]>(`/system/errors${q ? `?${q}` : ''}`);
+    },
+    refetchInterval: 30_000,
   });
 
   const createMutation = useMutation({
@@ -193,19 +241,20 @@ export function HoldingAdminConsole({
           name: newName,
           email: newEmail,
           password: newPassword,
-          organizationCode: newOrg,
+          organizationCode: createOrg,
           roleCode: newRole,
-          branchId: newOrg === 'REI_SEGURANCA' && newBranchId ? newBranchId : undefined,
+          branchId: createOrg === 'REI_SEGURANCA' && newBranchId ? newBranchId : undefined,
+          permissions: newPerms,
         }),
       }),
     onSuccess: () => {
-      setCreateOpen(false);
+      setCreateOrg(null);
       setNewName('');
       setNewEmail('');
       setNewPassword('');
       setNewBranchId('');
       setErrorMsg(null);
-      setInfoMsg('Utilizador cadastrado com sucesso e atribuído à instituição seleccionada.');
+      setInfoMsg('Utilizador cadastrado com sucesso com as restrições seleccionadas.');
       void queryClient.invalidateQueries({ queryKey: ['holding'] });
     },
     onError: (err) => {
@@ -224,12 +273,13 @@ export function HoldingAdminConsole({
             editTarget!.organizationCode === 'REI_SEGURANCA'
               ? editBranchId || null
               : null,
+          permissions: editPerms,
         }),
       }),
     onSuccess: () => {
       setEditTarget(null);
       setErrorMsg(null);
-      setInfoMsg('Perfil e restrições do utilizador actualizados.');
+      setInfoMsg('Permissões e restrições actualizadas com sucesso.');
       void queryClient.invalidateQueries({ queryKey: ['holding'] });
     },
     onError: (err) => {
@@ -272,6 +322,61 @@ export function HoldingAdminConsole({
     },
   });
 
+  const resolveErrorMutation = useMutation({
+    mutationFn: (id: string) => apiFetch(`/system/errors/${id}/resolve`, { method: 'PATCH' }),
+    onSuccess: () => {
+      setSelectedError(null);
+      void queryClient.invalidateQueries({ queryKey: ['holding'] });
+    },
+  });
+
+  const clearResolvedErrorsMutation = useMutation({
+    mutationFn: () => apiFetch('/system/errors/resolved', { method: 'DELETE' }),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ['holding'] });
+    },
+  });
+
+  const openCreateModal = (orgCode: OrganizationCode): void => {
+    const defaultRole = orgCode === 'WAMIR' ? 'TESOURARIA' : 'DIR_OPERACIONAL';
+    setCreateOrg(orgCode);
+    setNewName('');
+    setNewEmail('');
+    setNewPassword('');
+    setNewRole(defaultRole);
+    setNewBranchId('');
+    setNewPerms(getDefaultPermissionsForRole(orgCode, defaultRole));
+    setErrorMsg(null);
+  };
+
+  const openEditModal = (u: GlobalUserRow): void => {
+    setEditTarget(u);
+    setEditRole(u.roleCode);
+    setEditBranchId(u.branchId ?? '');
+    setEditPerms(
+      u.permissions && u.permissions.length > 0
+        ? u.permissions
+        : getDefaultPermissionsForRole(u.organizationCode, u.roleCode),
+    );
+    setErrorMsg(null);
+  };
+
+  const togglePerm = (list: string[], setList: (next: string[]) => void, code: string): void => {
+    setList(list.includes(code) ? list.filter((p) => p !== code) : [...list, code]);
+  };
+
+  const handleCopyError = (err: SystemErrorRow): void => {
+    const text = [
+      `[${err.source}] ${err.organizationCode ?? 'GLOBAL'} — ${err.statusCode ?? ''} ${err.method ?? ''} ${err.path ?? ''}`,
+      `Utilizador: ${err.userEmail ?? 'Anónimo'} | Data: ${err.createdAt}`,
+      `Mensagem: ${err.message}`,
+      err.stackTrace ? `\nStack Trace:\n${err.stackTrace}` : '',
+    ].join('\n');
+    void navigator.clipboard.writeText(text);
+    setCopiedId(err.id);
+    setTimeout(() => setCopiedId(null), 2000);
+  };
+
   const handleLaunch = async (code: OrganizationCode): Promise<void> => {
     setSwitchingOrg(code);
     try {
@@ -281,22 +386,14 @@ export function HoldingAdminConsole({
     }
   };
 
+  const pageMeta: Record<ConsoleSection, { group: string; title: string }> = {
+    health: { group: 'Monitorização', title: 'Saúde do Sistema' },
+    errors: { group: 'Monitorização', title: 'Erros & Logs em Código' },
+    wamir: { group: 'Empresas', title: 'Wamir International School' },
+    rei: { group: 'Empresas', title: 'Rei Segurança Privada, Lda' },
+  };
+
   const userColumns: Array<ColumnDef<GlobalUserRow>> = [
-    {
-      key: 'org',
-      header: 'Empresa',
-      render: (u) => (
-        <span
-          className={`inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold whitespace-nowrap ${
-            u.organizationCode === 'WAMIR'
-              ? 'bg-[#1A2942]/10 text-[#1A2942]'
-              : 'bg-[#1580C7]/10 text-[#0B5E7D]'
-          }`}
-        >
-          {u.organizationCode === 'WAMIR' ? 'Wamir School' : 'Rei Segurança'}
-        </span>
-      ),
-    },
     {
       key: 'name',
       header: 'Utilizador',
@@ -309,26 +406,29 @@ export function HoldingAdminConsole({
     },
     {
       key: 'role',
-      header: 'Perfil / Restrição',
-      render: (u) => (
-        <div className="space-y-0.5">
-          <Badge variant={u.isHoldingAdmin ? 'success' : 'neutral'}>
-            {u.isHoldingAdmin ? 'SUPER ADMIN HOLDING' : u.roleCode}
-          </Badge>
-          {u.branchLabel ? (
-            <p className="text-[11px] text-slate-500">{u.branchLabel}</p>
-          ) : null}
-        </div>
-      ),
-    },
-    {
-      key: '2fa',
-      header: '2FA',
-      render: (u) => (
-        <Badge variant={u.twoFactorEnabled ? 'success' : 'neutral'}>
-          {u.twoFactorEnabled ? 'Activo' : 'Inactivo'}
-        </Badge>
-      ),
+      header: 'Perfil & Permissões',
+      render: (u) => {
+        const opts =
+          u.organizationCode === 'WAMIR' ? WAMIR_PERMISSION_OPTIONS : REI_PERMISSION_OPTIONS;
+        const activeCount = u.isHoldingAdmin
+          ? opts.length
+          : u.permissions && u.permissions.length > 0
+            ? u.permissions.length
+            : getDefaultPermissionsForRole(u.organizationCode, u.roleCode).length;
+        return (
+          <div className="space-y-0.5">
+            <div className="flex items-center gap-1.5 flex-wrap">
+              <Badge variant={u.isHoldingAdmin ? 'success' : 'neutral'}>
+                {u.isHoldingAdmin ? 'SUPER ADMIN' : u.roleCode}
+              </Badge>
+              <span className="text-[11px] text-slate-500">
+                ({activeCount}/{opts.length} permissões)
+              </span>
+            </div>
+            {u.branchLabel ? <p className="text-[11px] text-slate-500">{u.branchLabel}</p> : null}
+          </div>
+        );
+      },
     },
     {
       key: 'status',
@@ -350,14 +450,10 @@ export function HoldingAdminConsole({
             <Button
               variant="secondary"
               className="h-8 px-2.5 text-xs"
-              onClick={() => {
-                setEditTarget(u);
-                setEditRole(u.roleCode);
-                setEditBranchId(u.branchId ?? '');
-              }}
+              onClick={() => openEditModal(u)}
             >
               <Pencil className="w-3.5 h-3.5" />
-              <span>Perfil</span>
+              <span>Restrições</span>
             </Button>
             <Button
               variant="secondary"
@@ -375,7 +471,7 @@ export function HoldingAdminConsole({
               className="h-8 px-2.5 text-xs"
               onClick={() => setToggleTarget(u)}
             >
-              {u.active ? 'Restringir' : 'Reactivar'}
+              {u.active ? 'Suspender' : 'Reactivar'}
             </Button>
           </div>
         ),
@@ -396,62 +492,270 @@ export function HoldingAdminConsole({
         </span>
       ),
     },
-    {
-      key: 'org',
-      header: 'Empresa',
-      render: (l) => (
-        <span className="text-xs font-medium whitespace-nowrap">
-          {l.organizationCode === 'WAMIR' ? 'Wamir School' : 'Rei Segurança'}
-        </span>
-      ),
-    },
     { key: 'user', header: 'Utilizador', render: (l) => l.userName },
     { key: 'action', header: 'Acção', render: (l) => <Badge variant="neutral">{l.action}</Badge> },
-    { key: 'entity', header: 'Entidade', render: (l) => l.entityType },
+    { key: 'entity', header: 'Módulo', render: (l) => l.entityType },
+    {
+      key: 'id',
+      header: 'Registo',
+      render: (l) => <span className="font-mono text-xs text-slate-500">{l.entityId.slice(0, 8)}</span>,
+    },
   ];
 
-  const createRoles = newOrg === 'WAMIR' ? WAMIR_ROLES : REI_ROLES;
-  const editRoles = editTarget?.organizationCode === 'WAMIR' ? WAMIR_ROLES : REI_ROLES;
+  const renderSidebar = (isMobile = false): JSX.Element => {
+    const isCollapsed = !isMobile && collapsed;
+    const navGroups: Array<{
+      label: string;
+      items: Array<{
+        id: ConsoleSection;
+        label: string;
+        icon: JSX.Element;
+        badge?: number;
+      }>;
+    }> = [
+      {
+        label: 'Monitorização',
+        items: [
+          {
+            id: 'health',
+            label: 'Saúde do Sistema',
+            icon: <Activity className="w-4 h-4" strokeWidth={1.75} />,
+          },
+          {
+            id: 'errors',
+            label: 'Erros & Logs',
+            icon: <Bug className="w-4 h-4" strokeWidth={1.75} />,
+            badge: health?.errors.openCount ?? 0,
+          },
+        ],
+      },
+      {
+        label: 'Empresas',
+        items: [
+          {
+            id: 'wamir',
+            label: 'Wamir School',
+            icon: <GraduationCap className="w-4 h-4" strokeWidth={1.75} />,
+          },
+          {
+            id: 'rei',
+            label: 'Rei Segurança',
+            icon: <Shield className="w-4 h-4" strokeWidth={1.75} />,
+          },
+        ],
+      },
+    ];
+
+    return (
+      <div className="flex flex-col h-full bg-white text-slate-800">
+        <div
+          className={`border-b border-slate-200 border-t-4 border-t-[#082147] ${
+            isCollapsed ? 'py-3 px-1.5' : 'p-4'
+          }`}
+        >
+          <div className={`flex items-center ${isCollapsed ? 'justify-center' : 'justify-between'}`}>
+            <div className="flex items-center gap-2.5 min-w-0">
+              <span className="w-9 h-9 rounded-xl bg-[#082147] text-white flex items-center justify-center shrink-0">
+                <ShieldCheck className="w-5 h-5 text-[#B59449]" strokeWidth={2} />
+              </span>
+              {!isCollapsed ? (
+                <div className="min-w-0">
+                  <p className="text-sm font-bold text-slate-900 truncate">Admin Holding</p>
+                  <p className="text-[11px] text-slate-400 truncate">Consola Técnica</p>
+                </div>
+              ) : null}
+            </div>
+            {isMobile ? (
+              <button
+                type="button"
+                onClick={() => setDrawerOpen(false)}
+                className="md:hidden text-slate-500 p-1"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            ) : !isCollapsed ? (
+              <button
+                type="button"
+                onClick={() => setCollapsed(true)}
+                className="hidden md:inline-flex text-slate-500 hover:text-slate-900 p-1.5 rounded-md hover:bg-slate-100"
+                title="Recolher menu"
+              >
+                <PanelLeftClose className="w-4 h-4" />
+              </button>
+            ) : null}
+          </div>
+
+          {isCollapsed ? (
+            <button
+              type="button"
+              onClick={() => setCollapsed(false)}
+              className="hidden md:flex w-full mt-3 items-center justify-center p-2 rounded-md text-slate-500 hover:text-slate-900 hover:bg-slate-100"
+              title="Expandir menu"
+            >
+              <PanelLeftOpen className="w-4 h-4" />
+            </button>
+          ) : null}
+        </div>
+
+        <nav className={`flex-1 overflow-y-auto py-4 space-y-5 ${isCollapsed ? 'px-1.5' : 'px-3'}`}>
+          {navGroups.map((group) => (
+            <div key={group.label}>
+              {!isCollapsed ? (
+                <p className="px-3 mb-1.5 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                  {group.label}
+                </p>
+              ) : null}
+              <ul className="space-y-1">
+                {group.items.map((item) => {
+                  const active = section === item.id;
+                  return (
+                    <li key={item.id}>
+                      <button
+                        type="button"
+                        title={isCollapsed ? item.label : undefined}
+                        onClick={() => {
+                          setSection(item.id);
+                          setCompanySubTab('users');
+                          setErrorMsg(null);
+                          setInfoMsg(null);
+                          setDrawerOpen(false);
+                        }}
+                        className={`w-full flex items-center ${
+                          isCollapsed ? 'justify-center px-2' : 'justify-between px-3'
+                        } py-2.5 rounded-lg text-sm font-medium transition-colors ${
+                          active
+                            ? 'bg-[#082147]/10 text-[#082147] font-semibold border-l-2 border-[#B59449]'
+                            : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+                        }`}
+                      >
+                        <span className="flex items-center gap-3 min-w-0">
+                          <span className="shrink-0">{item.icon}</span>
+                          {!isCollapsed ? <span className="truncate">{item.label}</span> : null}
+                        </span>
+                        {!isCollapsed && item.badge && item.badge > 0 ? (
+                          <span className="px-1.5 py-0.5 rounded-full bg-rose-600 text-white text-[10px] font-bold tabular-nums">
+                            {item.badge}
+                          </span>
+                        ) : null}
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
+          ))}
+        </nav>
+      </div>
+    );
+  };
+
+  const renderPermissionCheckboxes = (
+    orgCode: OrganizationCode,
+    selectedList: string[],
+    setSelectedList: (next: string[]) => void,
+  ): JSX.Element => {
+    const options = orgCode === 'WAMIR' ? WAMIR_PERMISSION_OPTIONS : REI_PERMISSION_OPTIONS;
+    return (
+      <div className="space-y-2">
+        <div className="flex items-center justify-between">
+          <label className="text-sm font-medium text-slate-700">
+            Permissões &amp; Restrições ({selectedList.length}/{options.length})
+          </label>
+          <div className="flex items-center gap-2 text-xs">
+            <button
+              type="button"
+              onClick={() => setSelectedList(options.map((o) => o.code))}
+              className="text-[#082147] hover:underline font-medium"
+            >
+              Marcar todas
+            </button>
+            <span className="text-slate-300">|</span>
+            <button
+              type="button"
+              onClick={() => setSelectedList([])}
+              className="text-slate-500 hover:underline"
+            >
+              Limpar
+            </button>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-56 overflow-y-auto p-2.5 rounded-xl border border-slate-200 bg-slate-50">
+          {options.map((opt) => {
+            const checked = selectedList.includes(opt.code);
+            return (
+              <label
+                key={opt.code}
+                className={`flex items-start gap-2.5 p-2 rounded-lg border cursor-pointer transition-colors ${
+                  checked
+                    ? 'bg-white border-[#082147]/30 shadow-xs'
+                    : 'bg-transparent border-transparent hover:bg-white/60'
+                }`}
+              >
+                <input
+                  type="checkbox"
+                  checked={checked}
+                  onChange={() => togglePerm(selectedList, setSelectedList, opt.code)}
+                  className="mt-0.5 rounded border-slate-300 text-[#082147] focus:ring-[#082147]"
+                />
+                <div className="min-w-0">
+                  <p className="text-xs font-semibold text-slate-800 leading-tight">{opt.label}</p>
+                  <p className="text-[11px] text-slate-500 leading-tight mt-0.5">
+                    {opt.description}
+                  </p>
+                </div>
+              </label>
+            );
+          })}
+        </div>
+      </div>
+    );
+  };
 
   return (
-    <div className="min-h-screen bg-slate-50 flex flex-col">
-      {/* Top Bar */}
-      <header className="bg-white border-b border-slate-200 sticky top-0 z-30">
-        <div className="w-full px-4 md:px-6 h-16 flex items-center justify-between gap-4">
+    <div className="min-h-screen flex bg-slate-50">
+      {/* Desktop Sidebar */}
+      <aside
+        className={`hidden md:block shrink-0 border-r border-slate-200 transition-all duration-200 ${
+          collapsed ? 'w-14' : 'w-64'
+        }`}
+      >
+        <div className="sticky top-0 h-screen">{renderSidebar(false)}</div>
+      </aside>
+
+      {/* Mobile Drawer */}
+      {drawerOpen ? (
+        <div className="fixed inset-0 z-50 flex md:hidden">
+          <div
+            className="fixed inset-0 bg-slate-900/50"
+            onClick={() => setDrawerOpen(false)}
+            aria-hidden="true"
+          />
+          <aside className="relative w-64 max-w-[80vw] h-full z-10">{renderSidebar(true)}</aside>
+        </div>
+      ) : null}
+
+      {/* Main Content */}
+      <div className="flex-1 flex flex-col min-w-0">
+        <header className="h-16 bg-white border-b border-slate-200 px-4 md:px-6 flex items-center justify-between gap-4 sticky top-0 z-30">
           <div className="flex items-center gap-3 min-w-0">
-            <span className="w-10 h-10 rounded-xl bg-[#082147] text-white flex items-center justify-center shrink-0">
-              <ShieldCheck className="w-5 h-5 text-[#B59449]" strokeWidth={2} />
-            </span>
+            <button
+              type="button"
+              onClick={() => setDrawerOpen(true)}
+              className="md:hidden p-2 -ml-2 text-slate-600 rounded-md"
+              aria-label="Abrir menu"
+            >
+              <Menu className="w-5 h-5" />
+            </button>
             <div className="min-w-0">
-              <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-                Super Admin Único
-              </p>
-              <h1 className="text-base md:text-lg font-bold text-slate-900 truncate">
-                Consola Global Holding
+              <p className="text-xs text-slate-500 truncate">{pageMeta[section].group}</p>
+              <h1 className="text-base md:text-lg font-semibold text-slate-900 truncate">
+                {pageMeta[section].title}
               </h1>
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => void handleLaunch('WAMIR')}
-              disabled={switchingOrg !== null}
-              className="hidden md:inline-flex items-center gap-1.5 h-9 px-3.5 rounded-lg bg-[#1A2942] hover:bg-[#233759] text-white text-xs font-semibold transition-colors"
-            >
-              <GraduationCap className="w-4 h-4 text-[#B59449]" />
-              <span>{switchingOrg === 'WAMIR' ? 'A abrir...' : 'Entrar Wamir'}</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => void handleLaunch('REI_SEGURANCA')}
-              disabled={switchingOrg !== null}
-              className="hidden md:inline-flex items-center gap-1.5 h-9 px-3.5 rounded-lg bg-[#0B5E7D] hover:bg-[#094D67] text-white text-xs font-semibold transition-colors"
-            >
-              <Shield className="w-4 h-4 text-[#7DD3FC]" />
-              <span>{switchingOrg === 'REI_SEGURANCA' ? 'A abrir...' : 'Entrar Rei'}</span>
-            </button>
-
+          <div className="flex items-center gap-2.5">
             <button
               type="button"
               onClick={onOpenTwoFactor}
@@ -465,6 +769,11 @@ export function HoldingAdminConsole({
               <span className="hidden sm:inline">2FA</span>
             </button>
 
+            <div className="hidden sm:flex flex-col items-end border-l border-slate-200 pl-3">
+              <span className="text-sm font-medium text-slate-800">{user.name}</span>
+              <span className="text-[11px] text-slate-500">{user.email}</span>
+            </div>
+
             <button
               type="button"
               onClick={onLogout}
@@ -474,500 +783,637 @@ export function HoldingAdminConsole({
               <span className="hidden sm:inline">Sair</span>
             </button>
           </div>
-        </div>
-      </header>
+        </header>
 
-      <main className="flex-1 p-4 md:p-6 space-y-6 w-full">
-        {/* Acesso Rápido Mobile às 2 Empresas */}
-        <div className="grid grid-cols-2 gap-2 md:hidden">
-          <button
-            type="button"
-            onClick={() => void handleLaunch('WAMIR')}
-            className="flex items-center justify-center gap-1.5 h-10 rounded-lg bg-[#1A2942] text-white text-xs font-semibold"
-          >
-            <GraduationCap className="w-4 h-4 text-[#B59449]" />
-            <span>Wamir School</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => void handleLaunch('REI_SEGURANCA')}
-            className="flex items-center justify-center gap-1.5 h-10 rounded-lg bg-[#0B5E7D] text-white text-xs font-semibold"
-          >
-            <Shield className="w-4 h-4 text-[#7DD3FC]" />
-            <span>Rei Segurança</span>
-          </button>
-        </div>
-
-        {/* Tabs */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div className="inline-flex rounded-xl bg-white border border-slate-200 p-1 text-xs font-semibold shadow-sm self-start">
-            {(
-              [
-                { id: 'health', label: 'Saúde do Sistema', icon: Activity },
-                { id: 'users', label: `Utilizadores & Restrições (${globalUsers.length})`, icon: Users },
-                { id: 'audit', label: 'Auditoria Global', icon: History },
-              ] as const
-            ).map((item) => {
-              const Icon = item.icon;
-              const active = tab === item.id;
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => {
-                    setTab(item.id);
-                    setErrorMsg(null);
-                    setInfoMsg(null);
-                  }}
-                  className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg transition-colors ${
-                    active ? 'bg-[#082147] text-white' : 'text-slate-600 hover:text-slate-900'
-                  }`}
-                >
-                  <Icon className="w-4 h-4" />
-                  <span>{item.label}</span>
-                </button>
-              );
-            })}
-          </div>
-
-          {tab === 'health' ? (
-            <button
-              type="button"
-              onClick={() => void refetchHealth()}
-              disabled={healthFetching}
-              className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#082147] hover:underline self-start sm:self-auto"
-            >
-              <RefreshCw className={`w-3.5 h-3.5 ${healthFetching ? 'animate-spin' : ''}`} />
-              <span>Actualizar diagnóstico agora</span>
-            </button>
-          ) : tab === 'users' ? (
-            <Button
-              onClick={() => {
-                setNewOrg('WAMIR');
-                setNewRole(WAMIR_ROLES[0].code);
-                setErrorMsg(null);
-                setCreateOpen(true);
-              }}
-            >
-              <Plus className="w-4 h-4" />
-              <span>Cadastrar Utilizador</span>
-            </Button>
+        <main className="flex-1 p-4 md:p-6 space-y-6 w-full">
+          {errorMsg ? (
+            <div className="p-3 rounded-lg bg-red-50 border border-red-200 text-xs text-red-700">
+              {errorMsg}
+            </div>
           ) : null}
-        </div>
+          {infoMsg ? (
+            <div className="p-3 rounded-lg bg-emerald-50 border border-emerald-200 text-xs text-emerald-700">
+              {infoMsg}
+            </div>
+          ) : null}
 
-        {errorMsg ? (
-          <div className="p-3 rounded-lg bg-red-50 border border-red-200 text-xs text-red-700">
-            {errorMsg}
-          </div>
-        ) : null}
-
-        {infoMsg ? (
-          <div className="p-3 rounded-lg bg-emerald-50 border border-emerald-200 text-xs text-emerald-700">
-            {infoMsg}
-          </div>
-        ) : null}
-
-        {/* ABA 1: SAÚDE DO SISTEMA */}
-        {tab === 'health' ? (
-          <div className="space-y-6">
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-              <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-sm">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-medium text-slate-500">API & Servidor</span>
-                  <Server className="w-4 h-4 text-emerald-600" />
-                </div>
-                <p className="mt-2 text-2xl font-bold text-emerald-700">
-                  {health?.apiStatus ?? 'ONLINE'}
-                </p>
-                <p className="mt-1 text-xs text-slate-500">
-                  Uptime: {formatUptime(health?.uptimeSeconds ?? 0)} • Mem:{' '}
-                  {health?.memoryUsedMb ?? 0} MB
-                </p>
-              </div>
-
-              <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-sm">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-medium text-slate-500">PostgreSQL (Supabase)</span>
-                  <Database className="w-4 h-4 text-[#1580C7]" />
-                </div>
-                <p
-                  className={`mt-2 text-2xl font-bold ${
-                    health?.dbStatus === 'ONLINE' ? 'text-emerald-700' : 'text-rose-600'
-                  }`}
+          {/* SECÇÃO 1: SAÚDE DO SISTEMA (100% TÉCNICA — SEM ALERTAS DE PROPINAS/BIS) */}
+          {section === 'health' ? (
+            <div className="space-y-6">
+              <div className="flex items-center justify-between">
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 text-xs font-semibold">
+                  <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
+                  Monitorização Técnica em Tempo Real
+                </span>
+                <button
+                  type="button"
+                  onClick={() => void refetchHealth()}
+                  disabled={healthFetching}
+                  className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#082147] hover:underline"
                 >
-                  {health?.dbStatus ?? '—'}
-                </p>
-                <p className="mt-1 text-xs text-slate-500">
-                  Latência: <strong>{health?.dbLatencyMs ?? 0} ms</strong>
-                </p>
+                  <RefreshCw className={`w-3.5 h-3.5 ${healthFetching ? 'animate-spin' : ''}`} />
+                  Actualizar diagnóstico
+                </button>
               </div>
 
-              <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-sm">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-medium text-slate-500">Contas & Segurança</span>
-                  <Users className="w-4 h-4 text-[#082147]" />
-                </div>
-                <p className="mt-2 text-2xl font-bold text-slate-900 tabular-nums">
-                  {health?.users.active ?? 0} / {health?.users.total ?? 0}
-                </p>
-                <p className="mt-1 text-xs text-slate-500">
-                  {health?.users.suspended ?? 0} restringida(s) • {health?.users.with2FA ?? 0} com 2FA
-                </p>
-              </div>
-
-              <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-sm">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-medium text-slate-500">Alertas Pendentes</span>
-                  <AlertTriangle className="w-4 h-4 text-amber-600" />
-                </div>
-                <p className="mt-2 text-2xl font-bold text-slate-900 tabular-nums">
-                  {health?.unresolvedAlerts.length ?? 0}
-                </p>
-                <p className="mt-1 text-xs text-slate-500">
-                  Monitorização combinada das 2 plataformas
-                </p>
-              </div>
-            </div>
-
-            {/* Cards Comparativos das 2 Plataformas */}
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-              <div className="bg-white border border-slate-200 border-t-4 border-t-[#1A2942] rounded-2xl p-5 shadow-sm flex flex-col justify-between gap-4">
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-3">
-                    <img
-                      src="/logos/wamir-school.png"
-                      alt="Wamir International School"
-                      className="h-11 w-auto object-contain"
-                    />
-                    <div>
-                      <h2 className="text-sm font-bold text-[#1A2942]">
-                        Wamir International School
-                      </h2>
-                      <p className="text-xs text-slate-500">Ensino & Formação — Vilankulo</p>
-                    </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+                <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-sm">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-medium text-slate-500">Servidor &amp; API</span>
+                    <Server className="w-4 h-4 text-emerald-600" />
                   </div>
-                  <Button
-                    className="h-9 px-3 text-xs"
-                    onClick={() => void handleLaunch('WAMIR')}
+                  <p className="mt-2 text-2xl font-bold text-emerald-700">
+                    {health?.apiStatus ?? 'ONLINE'}
+                  </p>
+                  <p className="mt-1 text-xs text-slate-500">
+                    Uptime: {formatUptime(health?.uptimeSeconds ?? 0)} • Mem:{' '}
+                    {health?.memoryUsedMb ?? 0} / {health?.memoryTotalMb ?? 0} MB
+                  </p>
+                </div>
+
+                <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-sm">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-medium text-slate-500">PostgreSQL (Supabase)</span>
+                    <Database className="w-4 h-4 text-[#1580C7]" />
+                  </div>
+                  <p
+                    className={`mt-2 text-2xl font-bold ${
+                      health?.dbStatus === 'ONLINE' ? 'text-emerald-700' : 'text-rose-600'
+                    }`}
                   >
-                    Abrir Plataforma
-                  </Button>
+                    {health?.dbStatus ?? '—'}
+                  </p>
+                  <p className="mt-1 text-xs text-slate-500">
+                    Latência: <strong>{health?.dbLatencyMs ?? 0} ms</strong>
+                  </p>
                 </div>
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-center">
-                  <div className="rounded-xl bg-[#F7F9FC] p-3">
-                    <p className="text-lg font-bold text-[#1A2942] tabular-nums">
-                      {health?.wamir.activeStudents ?? 0}
-                    </p>
-                    <p className="text-[11px] text-slate-500">Alunos Activos</p>
-                  </div>
-                  <div className="rounded-xl bg-[#F7F9FC] p-3">
-                    <p className="text-lg font-bold text-amber-700 tabular-nums">
-                      {health?.wamir.overdueTuitions ?? 0}
-                    </p>
-                    <p className="text-[11px] text-slate-500">Propinas Atraso</p>
-                  </div>
-                  <div className="rounded-xl bg-[#F7F9FC] p-3">
-                    <p className="text-lg font-bold text-emerald-700 tabular-nums">
-                      {health?.wamir.openCashRegisters ?? 0}
-                    </p>
-                    <p className="text-[11px] text-slate-500">Caixas Abertos</p>
-                  </div>
-                  <div className="rounded-xl bg-[#F7F9FC] p-3">
-                    <p className="text-lg font-bold text-slate-800 tabular-nums">
-                      {health?.wamir.totalTransactions ?? 0}
-                    </p>
-                    <p className="text-[11px] text-slate-500">Movimentos</p>
-                  </div>
-                </div>
-              </div>
 
-              <div className="bg-white border border-slate-200 border-t-4 border-t-[#1580C7] rounded-2xl p-5 shadow-sm flex flex-col justify-between gap-4">
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-3">
-                    <img
-                      src="/logos/rei-seguranca.png"
-                      alt="Rei Segurança Privada, Lda"
-                      className="h-11 w-auto object-contain"
+                <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-sm">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-medium text-slate-500">Contas Activas</span>
+                    <Users className="w-4 h-4 text-[#082147]" />
+                  </div>
+                  <p className="mt-2 text-2xl font-bold text-slate-900 tabular-nums">
+                    {health?.users.active ?? 0} / {health?.users.total ?? 0}
+                  </p>
+                  <p className="mt-1 text-xs text-slate-500">
+                    {health?.users.suspended ?? 0} suspensa(s) • {health?.users.with2FA ?? 0} com 2FA
+                  </p>
+                </div>
+
+                <div
+                  onClick={() => setSection('errors')}
+                  role="button"
+                  tabIndex={0}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') setSection('errors');
+                  }}
+                  className="bg-white border border-slate-200 hover:border-slate-300 rounded-2xl p-5 shadow-sm cursor-pointer transition-colors"
+                >
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-medium text-slate-500">Erros de Código Abertos</span>
+                    <Bug
+                      className={`w-4 h-4 ${
+                        (health?.errors.openCount ?? 0) > 0 ? 'text-rose-600' : 'text-emerald-600'
+                      }`}
                     />
-                    <div>
-                      <h2 className="text-sm font-bold text-[#0B5E7D]">
-                        Rei Segurança Privada, Lda
-                      </h2>
-                      <p className="text-xs text-slate-500">Segurança Privada — Moçambique</p>
-                    </div>
                   </div>
-                  <Button
-                    className="h-9 px-3 text-xs"
-                    onClick={() => void handleLaunch('REI_SEGURANCA')}
+                  <p
+                    className={`mt-2 text-2xl font-bold tabular-nums ${
+                      (health?.errors.openCount ?? 0) > 0 ? 'text-rose-600' : 'text-emerald-700'
+                    }`}
                   >
-                    Abrir Plataforma
-                  </Button>
-                </div>
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-center">
-                  <div className="rounded-xl bg-[#F2F8FD] p-3">
-                    <p className="text-lg font-bold text-[#0B5E7D] tabular-nums">
-                      {health?.rei.activeEmployees ?? 0}
-                    </p>
-                    <p className="text-[11px] text-slate-500">Efectivos</p>
-                  </div>
-                  <div className="rounded-xl bg-[#F2F8FD] p-3">
-                    <p className="text-lg font-bold text-[#1580C7] tabular-nums">
-                      {health?.rei.activeContracts ?? 0}
-                    </p>
-                    <p className="text-[11px] text-slate-500">Contratos</p>
-                  </div>
-                  <div className="rounded-xl bg-[#F2F8FD] p-3">
-                    <p className="text-lg font-bold text-slate-800 tabular-nums">
-                      {health?.rei.activePosts ?? 0}
-                    </p>
-                    <p className="text-[11px] text-slate-500">Postos</p>
-                  </div>
-                  <div className="rounded-xl bg-[#F2F8FD] p-3">
-                    <p className="text-lg font-bold text-slate-800 tabular-nums">
-                      {health?.rei.branches ?? 0}
-                    </p>
-                    <p className="text-[11px] text-slate-500">Delegações</p>
-                  </div>
+                    {health?.errors.openCount ?? 0}
+                  </p>
+                  <p className="mt-1 text-xs text-slate-500">
+                    {health?.errors.last24h ?? 0} registado(s) nas últimas 24h
+                  </p>
                 </div>
               </div>
-            </div>
 
-            {/* Alertas Críticos Globais */}
-            <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-sm">
-              <h3 className="text-sm font-semibold text-slate-900 mb-3">
-                Alertas Críticos Pendentes (Ambas as Empresas)
-              </h3>
-              {(health?.unresolvedAlerts ?? []).length === 0 ? (
-                <p className="text-xs text-emerald-700 py-4 text-center">
-                  Sistema saudável — sem alertas críticos pendentes.
-                </p>
-              ) : (
-                <div className="divide-y divide-slate-100">
-                  {(health?.unresolvedAlerts ?? []).map((a) => (
-                    <div
-                      key={a.id}
-                      className="py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs"
-                    >
-                      <div className="flex items-center gap-2 min-w-0">
-                        <Badge variant="warning">{a.type}</Badge>
-                        <span className="font-semibold text-slate-700 whitespace-nowrap">
-                          [{a.organizationCode === 'WAMIR' ? 'Wamir' : 'Rei'}]
-                        </span>
-                        <span className="text-slate-700 truncate">{a.message}</span>
+              {/* Estado das 2 Plataformas */}
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+                <div className="bg-white border border-slate-200 border-t-4 border-t-[#1A2942] rounded-2xl p-5 shadow-sm space-y-4">
+                  <div className="flex items-center justify-between gap-3">
+                    <div className="flex items-center gap-3">
+                      <img
+                        src="/logos/wamir-school.png"
+                        alt="Wamir International School"
+                        className="h-11 w-auto object-contain"
+                      />
+                      <div>
+                        <h2 className="text-sm font-bold text-[#1A2942]">
+                          Wamir International School
+                        </h2>
+                        <p className="text-xs text-slate-500">
+                          {health?.wamir.usersCount ?? 0} utilizador(es) •{' '}
+                          {health?.wamir.activeStudents ?? 0} alunos •{' '}
+                          {health?.wamir.totalTransactions ?? 0} registos financeiros
+                        </p>
                       </div>
-                      <span className="text-slate-400 whitespace-nowrap shrink-0">
-                        Prazo: {formatDateMZ(a.dueDate)}
-                      </span>
                     </div>
-                  ))}
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    <Button
+                      variant="secondary"
+                      className="h-9 px-3 text-xs"
+                      onClick={() => setSection('wamir')}
+                    >
+                      <Users className="w-3.5 h-3.5" />
+                      <span>Gerir Utilizadores</span>
+                    </Button>
+                    <button
+                      type="button"
+                      disabled={switchingOrg !== null}
+                      onClick={() => void handleLaunch('WAMIR')}
+                      className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-md bg-[#1A2942] hover:bg-[#233759] text-white text-xs font-semibold transition-colors"
+                    >
+                      <ExternalLink className="w-3.5 h-3.5 text-[#B59449]" />
+                      <span>{switchingOrg === 'WAMIR' ? 'A abrir...' : 'Entrar na Plataforma'}</span>
+                    </button>
+                  </div>
+                </div>
+
+                <div className="bg-white border border-slate-200 border-t-4 border-t-[#1580C7] rounded-2xl p-5 shadow-sm space-y-4">
+                  <div className="flex items-center justify-between gap-3">
+                    <div className="flex items-center gap-3">
+                      <img
+                        src="/logos/rei-seguranca.png"
+                        alt="Rei Segurança Privada, Lda"
+                        className="h-11 w-auto object-contain"
+                      />
+                      <div>
+                        <h2 className="text-sm font-bold text-[#0B5E7D]">
+                          Rei Segurança Privada, Lda
+                        </h2>
+                        <p className="text-xs text-slate-500">
+                          {health?.rei.usersCount ?? 0} utilizador(es) •{' '}
+                          {health?.rei.activeEmployees ?? 0} efectivos •{' '}
+                          {health?.rei.activeContracts ?? 0} contratos •{' '}
+                          {health?.rei.branches ?? 0} delegações
+                        </p>
+                      </div>
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    <Button
+                      variant="secondary"
+                      className="h-9 px-3 text-xs"
+                      onClick={() => setSection('rei')}
+                    >
+                      <Users className="w-3.5 h-3.5" />
+                      <span>Gerir Utilizadores</span>
+                    </Button>
+                    <button
+                      type="button"
+                      disabled={switchingOrg !== null}
+                      onClick={() => void handleLaunch('REI_SEGURANCA')}
+                      className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-md bg-[#0B5E7D] hover:bg-[#094D67] text-white text-xs font-semibold transition-colors"
+                    >
+                      <ExternalLink className="w-3.5 h-3.5 text-[#7DD3FC]" />
+                      <span>
+                        {switchingOrg === 'REI_SEGURANCA' ? 'A abrir...' : 'Entrar na Plataforma'}
+                      </span>
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          ) : null}
+
+          {/* SECÇÃO 2 & 3: EMPRESAS 100% SEPARADAS (WAMIR OU REI SEGURANÇA) */}
+          {activeCompanyCode ? (
+            <div className="space-y-4">
+              <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="flex items-center gap-3">
+                  <img
+                    src={
+                      activeCompanyCode === 'WAMIR'
+                        ? '/logos/wamir-school.png'
+                        : '/logos/rei-seguranca.png'
+                    }
+                    alt={activeCompanyCode}
+                    className="h-10 w-auto object-contain"
+                  />
+                  <div className="inline-flex rounded-lg bg-slate-100 p-1 text-xs font-semibold">
+                    <button
+                      type="button"
+                      onClick={() => setCompanySubTab('users')}
+                      className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md transition-colors ${
+                        companySubTab === 'users'
+                          ? 'bg-white text-slate-900 shadow-xs'
+                          : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      <Users className="w-3.5 h-3.5" />
+                      <span>Utilizadores ({companyUsers.length})</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setCompanySubTab('audit')}
+                      className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md transition-colors ${
+                        companySubTab === 'audit'
+                          ? 'bg-white text-slate-900 shadow-xs'
+                          : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      <History className="w-3.5 h-3.5" />
+                      <span>Auditoria</span>
+                    </button>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <Button
+                    variant="secondary"
+                    className="h-9 px-3 text-xs"
+                    disabled={switchingOrg !== null}
+                    onClick={() => void handleLaunch(activeCompanyCode)}
+                  >
+                    <ExternalLink className="w-3.5 h-3.5" />
+                    <span>Abrir Plataforma</span>
+                  </Button>
+                  {companySubTab === 'users' ? (
+                    <Button
+                      className="h-9 px-3.5 text-xs"
+                      onClick={() => openCreateModal(activeCompanyCode)}
+                    >
+                      <Plus className="w-4 h-4" />
+                      <span>
+                        Cadastrar Utilizador ({activeCompanyCode === 'WAMIR' ? 'Wamir' : 'Rei'})
+                      </span>
+                    </Button>
+                  ) : null}
+                </div>
+              </div>
+
+              {companySubTab === 'users' ? (
+                <DataTable
+                  columns={userColumns}
+                  data={companyUsers}
+                  keyExtractor={(u) => u.membershipId}
+                />
+              ) : (
+                <DataTable
+                  columns={auditColumns}
+                  data={health?.recentAuditLogs ?? []}
+                  keyExtractor={(l) => l.id}
+                />
+              )}
+            </div>
+          ) : null}
+
+          {/* SECÇÃO 4: ERROS & LOGS EM CÓDIGO */}
+          {section === 'errors' ? (
+            <div className="space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex flex-wrap items-center gap-2">
+                  <select
+                    value={errStatusFilter}
+                    onChange={(e) => setErrStatusFilter(e.target.value as 'false' | 'true' | '')}
+                    className="h-9 px-3 rounded-lg border border-slate-300 bg-white text-xs font-medium"
+                  >
+                    <option value="false">Erros Abertos</option>
+                    <option value="true">Resolvidos</option>
+                    <option value="">Todos</option>
+                  </select>
+                  <select
+                    value={errOrgFilter}
+                    onChange={(e) => setErrOrgFilter(e.target.value as OrganizationCode | '')}
+                    className="h-9 px-3 rounded-lg border border-slate-300 bg-white text-xs font-medium"
+                  >
+                    <option value="">Todas as Empresas</option>
+                    <option value="WAMIR">Wamir International School</option>
+                    <option value="REI_SEGURANCA">Rei Segurança Privada</option>
+                  </select>
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <Button
+                    variant="secondary"
+                    className="h-9 px-3 text-xs"
+                    onClick={() => void refetchErrors()}
+                  >
+                    <RefreshCw className="w-3.5 h-3.5" />
+                    <span>Actualizar</span>
+                  </Button>
+                  <Button
+                    variant="secondary"
+                    className="h-9 px-3 text-xs"
+                    onClick={() => clearResolvedErrorsMutation.mutate()}
+                    disabled={clearResolvedErrorsMutation.isPending}
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    <span>Limpar Resolvidos</span>
+                  </Button>
+                </div>
+              </div>
+
+              {systemErrors.length === 0 ? (
+                <div className="bg-white border border-slate-200 rounded-2xl p-10 text-center space-y-2">
+                  <CheckCircle2 className="w-8 h-8 text-emerald-500 mx-auto" />
+                  <p className="text-sm font-semibold text-slate-800">
+                    Nenhum erro técnico encontrado neste filtro.
+                  </p>
+                  <p className="text-xs text-slate-500">
+                    Qualquer erro de servidor (5xx) ou crash de ecrã dos utilizadores aparece aqui
+                    automaticamente com o stack trace completo em código.
+                  </p>
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+                  {/* Lista de Erros */}
+                  <div className="lg:col-span-5 bg-white border border-slate-200 rounded-2xl divide-y divide-slate-100 overflow-hidden shadow-sm">
+                    {systemErrors.map((err) => {
+                      const active = selectedError?.id === err.id;
+                      return (
+                        <button
+                          key={err.id}
+                          type="button"
+                          onClick={() => setSelectedError(err)}
+                          className={`w-full text-left p-4 transition-colors ${
+                            active ? 'bg-slate-50 border-l-4 border-l-rose-600' : 'hover:bg-slate-50/70'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between gap-2 mb-1">
+                            <div className="flex items-center gap-1.5">
+                              <Badge variant={err.resolved ? 'success' : 'error'}>
+                                {err.source} {err.statusCode ? `• ${err.statusCode}` : ''}
+                              </Badge>
+                              {err.organizationCode ? (
+                                <span className="text-[11px] font-semibold text-slate-500">
+                                  {err.organizationCode === 'WAMIR' ? 'Wamir' : 'Rei'}
+                                </span>
+                              ) : null}
+                            </div>
+                            <span className="text-[11px] text-slate-400 whitespace-nowrap">
+                              {formatDateMZ(err.createdAt)}
+                            </span>
+                          </div>
+                          <p className="text-xs font-semibold text-slate-900 line-clamp-2">
+                            {err.message}
+                          </p>
+                          <p className="text-[11px] font-mono text-slate-500 truncate mt-1">
+                            {err.method} {err.path}
+                          </p>
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {/* Inspector de Código do Erro Seleccionado */}
+                  <div className="lg:col-span-7 bg-white border border-slate-200 rounded-2xl p-5 shadow-sm">
+                    {!selectedError ? (
+                      <div className="h-full flex flex-col items-center justify-center py-12 text-center text-xs text-slate-500">
+                        <Bug className="w-7 h-7 text-slate-300 mb-2" />
+                        <p>Seleccione um erro na lista à esquerda para inspeccionar o código.</p>
+                      </div>
+                    ) : (
+                      <div className="space-y-4">
+                        <div className="flex flex-wrap items-start justify-between gap-2">
+                          <div>
+                            <div className="flex items-center gap-2">
+                              <Badge variant={selectedError.resolved ? 'success' : 'error'}>
+                                {selectedError.resolved ? 'RESOLVIDO' : 'ABERTO'}
+                              </Badge>
+                              <span className="text-xs font-mono text-slate-600">
+                                {selectedError.source} {selectedError.statusCode ?? ''}
+                              </span>
+                            </div>
+                            <h3 className="text-sm font-bold text-slate-900 mt-1.5">
+                              {selectedError.message}
+                            </h3>
+                            <p className="text-xs text-slate-500 mt-0.5">
+                              Utilizador: <strong>{selectedError.userEmail ?? 'Anónimo'}</strong> •{' '}
+                              Empresa: <strong>{selectedError.organizationCode ?? 'GLOBAL'}</strong>{' '}
+                              • {new Date(selectedError.createdAt).toLocaleString('pt-MZ')}
+                            </p>
+                          </div>
+
+                          <div className="flex items-center gap-2">
+                            <Button
+                              variant="secondary"
+                              className="h-8 px-2.5 text-xs"
+                              onClick={() => handleCopyError(selectedError)}
+                            >
+                              <Copy className="w-3.5 h-3.5" />
+                              <span>{copiedId === selectedError.id ? 'Copiado!' : 'Copiar Erro'}</span>
+                            </Button>
+                            {!selectedError.resolved ? (
+                              <Button
+                                className="h-8 px-2.5 text-xs"
+                                onClick={() => resolveErrorMutation.mutate(selectedError.id)}
+                                disabled={resolveErrorMutation.isPending}
+                              >
+                                <CheckCircle2 className="w-3.5 h-3.5" />
+                                <span>Resolver</span>
+                              </Button>
+                            ) : null}
+                          </div>
+                        </div>
+
+                        <div className="text-xs font-mono bg-slate-100 border border-slate-200 rounded-lg px-3 py-2 text-slate-800">
+                          {selectedError.method ?? 'REQ'} {selectedError.path ?? '/'}
+                        </div>
+
+                        <div>
+                          <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 mb-1.5">
+                            Stack Trace / Diagnóstico em Código
+                          </p>
+                          <pre className="bg-slate-950 text-slate-100 font-mono text-[11px] leading-relaxed p-4 rounded-xl overflow-x-auto max-h-96 whitespace-pre-wrap break-words">
+                            <code>
+                              {selectedError.stackTrace || selectedError.message}
+                            </code>
+                          </pre>
+                        </div>
+                      </div>
+                    )}
+                  </div>
                 </div>
               )}
             </div>
-          </div>
-        ) : null}
-
-        {/* ABA 2: UTILIZADORES & RESTRIÇÕES */}
-        {tab === 'users' ? (
-          <DataTable
-            columns={userColumns}
-            data={globalUsers}
-            keyExtractor={(u) => u.membershipId}
-            filters={
-              <select
-                value={orgFilter}
-                onChange={(e) => setOrgFilter(e.target.value as OrganizationCode | '')}
-                className="h-10 px-3 rounded-md border border-slate-300 bg-white text-sm"
-              >
-                <option value="">Todas as Instituições</option>
-                <option value="WAMIR">Wamir International School</option>
-                <option value="REI_SEGURANCA">Rei Segurança Privada, Lda</option>
-              </select>
-            }
-          />
-        ) : null}
-
-        {/* ABA 3: AUDITORIA GLOBAL */}
-        {tab === 'audit' ? (
-          <DataTable
-            columns={auditColumns}
-            data={health?.recentAuditLogs ?? []}
-            keyExtractor={(l) => l.id}
-            filters={
-              <select
-                value={auditOrgFilter}
-                onChange={(e) => setAuditOrgFilter(e.target.value as OrganizationCode | '')}
-                className="h-10 px-3 rounded-md border border-slate-300 bg-white text-sm"
-              >
-                <option value="">Todas as Instituições</option>
-                <option value="WAMIR">Wamir International School</option>
-                <option value="REI_SEGURANCA">Rei Segurança Privada, Lda</option>
-              </select>
-            }
-          />
-        ) : null}
-      </main>
-
-      {/* Modal Cadastrar Utilizador */}
-      <Modal
-        open={createOpen}
-        onClose={() => setCreateOpen(false)}
-        title="Cadastrar Novo Utilizador"
-      >
-        <form
-          onSubmit={(e: FormEvent) => {
-            e.preventDefault();
-            setErrorMsg(null);
-            createMutation.mutate();
-          }}
-          className="space-y-3"
-        >
-          <div>
-            <label className="block text-sm font-medium text-slate-700 mb-1">Instituição</label>
-            <select
-              value={newOrg}
-              onChange={(e) => {
-                const next = e.target.value as OrganizationCode;
-                setNewOrg(next);
-                setNewRole(next === 'WAMIR' ? WAMIR_ROLES[0].code : REI_ROLES[0].code);
-                setNewBranchId('');
-              }}
-              className="w-full h-10 px-3 rounded-md border border-slate-300 bg-white text-sm"
-            >
-              <option value="WAMIR">Wamir International School</option>
-              <option value="REI_SEGURANCA">Rei Segurança Privada, Lda</option>
-            </select>
-          </div>
-          <Input
-            label="Nome Completo"
-            placeholder="Ex.: Maria Nhantumbo"
-            value={newName}
-            onChange={(e) => setNewName(e.target.value)}
-            required
-          />
-          <Input
-            label="E-mail de Acesso"
-            type="email"
-            placeholder={newOrg === 'WAMIR' ? 'utilizador@wamir.mz' : 'utilizador@reiseguranca.mz'}
-            value={newEmail}
-            onChange={(e) => setNewEmail(e.target.value)}
-            required
-          />
-          <Input
-            label="Palavra-passe Inicial (mín. 8 caracteres)"
-            type="password"
-            minLength={8}
-            value={newPassword}
-            onChange={(e) => setNewPassword(e.target.value)}
-            required
-          />
-          <div>
-            <label className="block text-sm font-medium text-slate-700 mb-1">
-              Perfil & Restrições
-            </label>
-            <select
-              value={newRole}
-              onChange={(e) => setNewRole(e.target.value)}
-              className="w-full h-10 px-3 rounded-md border border-slate-300 bg-white text-sm"
-            >
-              {createRoles.map((r) => (
-                <option key={r.code} value={r.code}>
-                  {r.label} ({r.code})
-                </option>
-              ))}
-            </select>
-          </div>
-          {newOrg === 'REI_SEGURANCA' ? (
-            <div>
-              <label className="block text-sm font-medium text-slate-700 mb-1">
-                Delegação (Obrigatório para perfil DELEGACAO)
-              </label>
-              <select
-                value={newBranchId}
-                onChange={(e) => setNewBranchId(e.target.value)}
-                className="w-full h-10 px-3 rounded-md border border-slate-300 bg-white text-sm"
-              >
-                <option value="">Todas as Delegações (Sede)</option>
-                {reiBranches.map((b) => (
-                  <option key={b.id} value={b.id}>
-                    {b.province} — {b.name}
-                  </option>
-                ))}
-              </select>
-            </div>
           ) : null}
-          <div className="flex justify-end gap-2 pt-2">
-            <Button variant="secondary" type="button" onClick={() => setCreateOpen(false)}>
-              Cancelar
-            </Button>
-            <Button type="submit" disabled={createMutation.isPending}>
-              {createMutation.isPending ? 'A criar...' : 'Cadastrar Utilizador'}
-            </Button>
-          </div>
-        </form>
+        </main>
+      </div>
+
+      {/* Modal Cadastrar Utilizador (Empresa já definida + Checkboxes de Restrições) */}
+      <Modal
+        open={Boolean(createOrg)}
+        onClose={() => setCreateOrg(null)}
+        title={`Cadastrar Utilizador — ${
+          createOrg === 'WAMIR' ? 'Wamir International School' : 'Rei Segurança Privada, Lda'
+        }`}
+        maxWidthClass="max-w-2xl"
+      >
+        {createOrg ? (
+          <form
+            onSubmit={(e: FormEvent) => {
+              e.preventDefault();
+              setErrorMsg(null);
+              createMutation.mutate();
+            }}
+            className="space-y-4"
+          >
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <Input
+                label="Nome Completo"
+                placeholder="Ex.: Maria Nhantumbo"
+                value={newName}
+                onChange={(e) => setNewName(e.target.value)}
+                required
+              />
+              <Input
+                label="E-mail de Acesso"
+                type="email"
+                placeholder={
+                  createOrg === 'WAMIR' ? 'utilizador@wamir.mz' : 'utilizador@reiseguranca.mz'
+                }
+                value={newEmail}
+                onChange={(e) => setNewEmail(e.target.value)}
+                required
+              />
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <Input
+                label="Palavra-passe Inicial (mín. 8 caracteres)"
+                type="password"
+                minLength={8}
+                value={newPassword}
+                onChange={(e) => setNewPassword(e.target.value)}
+                required
+              />
+              <div>
+                <label className="block text-sm font-medium text-slate-700 mb-1">Perfil Base</label>
+                <select
+                  value={newRole}
+                  onChange={(e) => {
+                    const nextRole = e.target.value;
+                    setNewRole(nextRole);
+                    setNewPerms(getDefaultPermissionsForRole(createOrg, nextRole));
+                  }}
+                  className="w-full h-10 px-3 rounded-md border border-slate-300 bg-white text-sm"
+                >
+                  {(createOrg === 'WAMIR' ? WAMIR_ROLES : REI_ROLES).map((r) => (
+                    <option key={r.code} value={r.code}>
+                      {r.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            {createOrg === 'REI_SEGURANCA' ? (
+              <div>
+                <label className="block text-sm font-medium text-slate-700 mb-1">
+                  Restringir a Delegação (Opcional — obrigatório para Delegação Provincial)
+                </label>
+                <select
+                  value={newBranchId}
+                  onChange={(e) => setNewBranchId(e.target.value)}
+                  className="w-full h-10 px-3 rounded-md border border-slate-300 bg-white text-sm"
+                >
+                  <option value="">Todas as Delegações (Sede)</option>
+                  {reiBranches.map((b) => (
+                    <option key={b.id} value={b.id}>
+                      {b.province} — {b.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            ) : null}
+
+            {renderPermissionCheckboxes(createOrg, newPerms, setNewPerms)}
+
+            <div className="flex justify-end gap-2 pt-2">
+              <Button variant="secondary" type="button" onClick={() => setCreateOrg(null)}>
+                Cancelar
+              </Button>
+              <Button type="submit" disabled={createMutation.isPending}>
+                {createMutation.isPending ? 'A cadastrar...' : 'Cadastrar Utilizador'}
+              </Button>
+            </div>
+          </form>
+        ) : null}
       </Modal>
 
-      {/* Modal Alterar Perfil / Restrições */}
+      {/* Modal Editar Permissões / Checkboxes */}
       <Modal
         open={Boolean(editTarget)}
         onClose={() => setEditTarget(null)}
-        title={`Alterar Perfil — ${editTarget?.name ?? ''}`}
+        title={`Permissões & Restrições — ${editTarget?.name ?? ''}`}
+        maxWidthClass="max-w-2xl"
       >
-        <form
-          onSubmit={(e: FormEvent) => {
-            e.preventDefault();
-            editRoleMutation.mutate();
-          }}
-          className="space-y-3"
-        >
-          <div>
-            <label className="block text-sm font-medium text-slate-700 mb-1">Novo Perfil</label>
-            <select
-              value={editRole}
-              onChange={(e) => setEditRole(e.target.value)}
-              className="w-full h-10 px-3 rounded-md border border-slate-300 bg-white text-sm"
-            >
-              {editRoles.map((r) => (
-                <option key={r.code} value={r.code}>
-                  {r.label} ({r.code})
-                </option>
-              ))}
-            </select>
-          </div>
-          {editTarget?.organizationCode === 'REI_SEGURANCA' ? (
-            <div>
-              <label className="block text-sm font-medium text-slate-700 mb-1">
-                Delegação Vinculada
-              </label>
-              <select
-                value={editBranchId}
-                onChange={(e) => setEditBranchId(e.target.value)}
-                className="w-full h-10 px-3 rounded-md border border-slate-300 bg-white text-sm"
-              >
-                <option value="">Todas (Sem restrição de delegação)</option>
-                {reiBranches.map((b) => (
-                  <option key={b.id} value={b.id}>
-                    {b.province} — {b.name}
-                  </option>
-                ))}
-              </select>
+        {editTarget ? (
+          <form
+            onSubmit={(e: FormEvent) => {
+              e.preventDefault();
+              editRoleMutation.mutate();
+            }}
+            className="space-y-4"
+          >
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-sm font-medium text-slate-700 mb-1">Perfil Base</label>
+                <select
+                  value={editRole}
+                  onChange={(e) => {
+                    const nextRole = e.target.value;
+                    setEditRole(nextRole);
+                    setEditPerms(
+                      getDefaultPermissionsForRole(editTarget.organizationCode, nextRole),
+                    );
+                  }}
+                  className="w-full h-10 px-3 rounded-md border border-slate-300 bg-white text-sm"
+                >
+                  {(editTarget.organizationCode === 'WAMIR' ? WAMIR_ROLES : REI_ROLES).map((r) => (
+                    <option key={r.code} value={r.code}>
+                      {r.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              {editTarget.organizationCode === 'REI_SEGURANCA' ? (
+                <div>
+                  <label className="block text-sm font-medium text-slate-700 mb-1">
+                    Delegação Vinculada
+                  </label>
+                  <select
+                    value={editBranchId}
+                    onChange={(e) => setEditBranchId(e.target.value)}
+                    className="w-full h-10 px-3 rounded-md border border-slate-300 bg-white text-sm"
+                  >
+                    <option value="">Todas (Sem restrição de delegação)</option>
+                    {reiBranches.map((b) => (
+                      <option key={b.id} value={b.id}>
+                        {b.province} — {b.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              ) : null}
             </div>
-          ) : null}
-          <div className="flex justify-end gap-2 pt-2">
-            <Button variant="secondary" type="button" onClick={() => setEditTarget(null)}>
-              Cancelar
-            </Button>
-            <Button type="submit" disabled={editRoleMutation.isPending}>
-              Guardar Restrições
-            </Button>
-          </div>
-        </form>
+
+            {renderPermissionCheckboxes(editTarget.organizationCode, editPerms, setEditPerms)}
+
+            <div className="flex justify-end gap-2 pt-2">
+              <Button variant="secondary" type="button" onClick={() => setEditTarget(null)}>
+                Cancelar
+              </Button>
+              <Button type="submit" disabled={editRoleMutation.isPending}>
+                Guardar Permissões
+              </Button>
+            </div>
+          </form>
+        ) : null}
       </Modal>
 
-      {/* Modal Redefinir Palavra-passe */}
+      {/* Modal Redefinir Senha */}
       <Modal
         open={Boolean(resetTarget)}
         onClose={() => setResetTarget(null)}
-        title={`Redefinir Senha — ${resetTarget?.name ?? ''}`}
+        title={`Redefinir Palavra-passe — ${resetTarget?.name ?? ''}`}
       >
         <form
           onSubmit={(e: FormEvent) => {
@@ -1001,15 +1447,15 @@ export function HoldingAdminConsole({
         onConfirm={() => {
           if (toggleTarget) toggleStatusMutation.mutate(toggleTarget);
         }}
-        title={toggleTarget?.active ? 'Restringir Acesso do Utilizador' : 'Reactivar Utilizador'}
+        title={toggleTarget?.active ? 'Suspender Acesso do Utilizador' : 'Reactivar Utilizador'}
         message={
           toggleTarget
             ? toggleTarget.active
-              ? `Confirma restringir/suspender imediatamente o acesso de ${toggleTarget.name} (${toggleTarget.email})?`
+              ? `Confirma suspender imediatamente o acesso de ${toggleTarget.name} (${toggleTarget.email})?`
               : `Confirma reactivar o acesso de ${toggleTarget.name} (${toggleTarget.email})?`
             : ''
         }
-        confirmLabel={toggleTarget?.active ? 'Restringir Acesso' : 'Reactivar'}
+        confirmLabel={toggleTarget?.active ? 'Suspender Acesso' : 'Reactivar'}
         variant={toggleTarget?.active ? 'danger' : 'primary'}
         loading={toggleStatusMutation.isPending}
       />

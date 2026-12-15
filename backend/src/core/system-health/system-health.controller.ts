@@ -1,14 +1,53 @@
-import { Controller, Get, Injectable, Module, Query, UseGuards } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  Injectable,
+  Module,
+  Param,
+  Patch,
+  Post,
+  Query,
+  UseGuards,
+} from '@nestjs/common';
 import {
   OrganizationCode,
   ReiContractStatus,
   ReiEmployeeStatus,
   WamirCashRegisterStatus,
   WamirStudentStatus,
-  WamirTuitionStatus,
 } from '@prisma/client';
+import { IsInt, IsNotEmpty, IsOptional, IsString } from 'class-validator';
 import { PrismaService } from '../../prisma/prisma.service';
+import {
+  CurrentUser,
+  type AuthenticatedUserPayload,
+} from '../auth/decorators/current-user.decorator';
 import { HoldingAdminGuard } from '../organizations/guards/holding-admin.guard';
+import { GlobalExceptionFilter } from './global-exception.filter';
+
+export class ReportFrontendErrorDto {
+  @IsString({ message: 'A mensagem do erro é obrigatória.' })
+  @IsNotEmpty({ message: 'A mensagem do erro é obrigatória.' })
+  message!: string;
+
+  @IsOptional()
+  @IsString()
+  stackTrace?: string;
+
+  @IsOptional()
+  @IsString()
+  path?: string;
+
+  @IsOptional()
+  @IsInt()
+  statusCode?: number;
+
+  @IsOptional()
+  @IsString()
+  organizationCode?: string;
+}
 
 @Injectable()
 export class SystemHealthService {
@@ -27,44 +66,45 @@ export class SystemHealthService {
       dbLatencyMs = Date.now() - startedAt;
     }
 
+    const last24h = new Date(Date.now() - 24 * 60 * 60 * 1000);
+
     const [
-      orgs,
       totalUsers,
       activeUsers,
       suspendedUsers,
       users2FA,
+      openErrorsCount,
+      errorsLast24h,
+      wamirUsers,
       wamirStudents,
-      wamirOverdueTuitions,
       wamirOpenCash,
       wamirTransactions,
+      reiUsers,
       reiEmployees,
       reiActiveContracts,
       reiActivePosts,
       reiBranches,
-      unresolvedAlerts,
       recentAuditLogs,
     ] = await Promise.all([
-      this.prisma.organization.findMany({
-        select: { id: true, code: true, name: true },
-      }),
       this.prisma.user.count(),
       this.prisma.user.count({ where: { active: true } }),
       this.prisma.user.count({ where: { active: false } }),
       this.prisma.user.count({ where: { twoFactorEnabled: true } }),
+      this.prisma.systemErrorLog.count({ where: { resolved: false } }),
+      this.prisma.systemErrorLog.count({ where: { createdAt: { gte: last24h } } }),
+      this.prisma.userOrganizationRole.count({
+        where: { organization: { code: OrganizationCode.WAMIR } },
+      }),
       this.prisma.wamirStudent.count({ where: { status: WamirStudentStatus.ACTIVE } }),
-      this.prisma.wamirTuition.count({ where: { status: WamirTuitionStatus.OVERDUE } }),
       this.prisma.wamirCashRegister.count({ where: { status: WamirCashRegisterStatus.OPEN } }),
       this.prisma.wamirTransaction.count(),
+      this.prisma.userOrganizationRole.count({
+        where: { organization: { code: OrganizationCode.REI_SEGURANCA } },
+      }),
       this.prisma.reiEmployee.count({ where: { status: ReiEmployeeStatus.ACTIVO } }),
       this.prisma.reiContract.count({ where: { status: ReiContractStatus.ACTIVO } }),
       this.prisma.reiSecurityPost.count({ where: { operationalStatus: 'ACTIVO' } }),
       this.prisma.reiBranch.count(),
-      this.prisma.alert.findMany({
-        where: { isResolved: false },
-        include: { organization: { select: { code: true, name: true } } },
-        orderBy: { dueDate: 'asc' },
-        take: 12,
-      }),
       this.prisma.auditLog.findMany({
         where: auditOrgCode ? { organization: { code: auditOrgCode } } : undefined,
         include: {
@@ -72,7 +112,7 @@ export class SystemHealthService {
           organization: { select: { code: true, name: true } },
         },
         orderBy: { createdAt: 'desc' },
-        take: 30,
+        take: 40,
       }),
     ]);
 
@@ -86,33 +126,29 @@ export class SystemHealthService {
       uptimeSeconds: Math.round(process.uptime()),
       memoryUsedMb: Math.round(mem.heapUsed / 1024 / 1024),
       memoryTotalMb: Math.round(mem.heapTotal / 1024 / 1024),
-      organizations: orgs,
       users: {
         total: totalUsers,
         active: activeUsers,
         suspended: suspendedUsers,
         with2FA: users2FA,
       },
+      errors: {
+        openCount: openErrorsCount,
+        last24h: errorsLast24h,
+      },
       wamir: {
+        usersCount: wamirUsers,
         activeStudents: wamirStudents,
-        overdueTuitions: wamirOverdueTuitions,
         openCashRegisters: wamirOpenCash,
         totalTransactions: wamirTransactions,
       },
       rei: {
+        usersCount: reiUsers,
         activeEmployees: reiEmployees,
         activeContracts: reiActiveContracts,
         activePosts: reiActivePosts,
         branches: reiBranches,
       },
-      unresolvedAlerts: unresolvedAlerts.map((a) => ({
-        id: a.id,
-        type: a.type,
-        message: a.message,
-        dueDate: a.dueDate.toISOString(),
-        organizationCode: a.organization.code,
-        organizationName: a.organization.name,
-      })),
       recentAuditLogs: recentAuditLogs.map((l) => ({
         id: l.id,
         action: l.action,
@@ -126,21 +162,107 @@ export class SystemHealthService {
       })),
     };
   }
+
+  async reportFrontendError(
+    user: AuthenticatedUserPayload,
+    dto: ReportFrontendErrorDto,
+  ) {
+    const orgCode: OrganizationCode | null =
+      dto.organizationCode === 'WAMIR'
+        ? OrganizationCode.WAMIR
+        : dto.organizationCode === 'REI_SEGURANCA'
+          ? OrganizationCode.REI_SEGURANCA
+          : null;
+
+    return this.prisma.systemErrorLog.create({
+      data: {
+        source: 'FRONTEND',
+        organizationCode: orgCode,
+        userEmail: user.email,
+        method: 'UI',
+        path: dto.path?.slice(0, 300) ?? '/',
+        statusCode: dto.statusCode ?? 0,
+        message: dto.message.slice(0, 1000),
+        stackTrace: dto.stackTrace?.slice(0, 4000) ?? null,
+      },
+    });
+  }
+
+  async listErrors(filters: {
+    resolved?: boolean;
+    organizationCode?: OrganizationCode;
+  }) {
+    return this.prisma.systemErrorLog.findMany({
+      where: {
+        resolved: filters.resolved,
+        organizationCode: filters.organizationCode,
+      },
+      orderBy: { createdAt: 'desc' },
+      take: 60,
+    });
+  }
+
+  async resolveError(id: string) {
+    return this.prisma.systemErrorLog.update({
+      where: { id },
+      data: { resolved: true },
+    });
+  }
+
+  async clearResolvedErrors() {
+    const res = await this.prisma.systemErrorLog.deleteMany({
+      where: { resolved: true },
+    });
+    return { deleted: res.count };
+  }
 }
 
 @Controller('system')
-@UseGuards(HoldingAdminGuard)
 export class SystemHealthController {
   constructor(private readonly healthService: SystemHealthService) {}
 
   @Get('health')
+  @UseGuards(HoldingAdminGuard)
   getHealth(@Query('auditOrg') auditOrg?: OrganizationCode) {
     return this.healthService.getGlobalHealth(auditOrg);
+  }
+
+  @Post('errors/report')
+  reportError(
+    @CurrentUser() user: AuthenticatedUserPayload,
+    @Body() dto: ReportFrontendErrorDto,
+  ) {
+    return this.healthService.reportFrontendError(user, dto);
+  }
+
+  @Get('errors')
+  @UseGuards(HoldingAdminGuard)
+  listErrors(
+    @Query('resolved') resolved?: string,
+    @Query('organizationCode') organizationCode?: OrganizationCode,
+  ) {
+    return this.healthService.listErrors({
+      resolved: resolved === 'true' ? true : resolved === 'false' ? false : undefined,
+      organizationCode,
+    });
+  }
+
+  @Patch('errors/:id/resolve')
+  @UseGuards(HoldingAdminGuard)
+  resolveError(@Param('id') id: string) {
+    return this.healthService.resolveError(id);
+  }
+
+  @Delete('errors/resolved')
+  @UseGuards(HoldingAdminGuard)
+  clearResolved() {
+    return this.healthService.clearResolvedErrors();
   }
 }
 
 @Module({
   controllers: [SystemHealthController],
-  providers: [SystemHealthService, HoldingAdminGuard],
+  providers: [SystemHealthService, HoldingAdminGuard, GlobalExceptionFilter],
+  exports: [GlobalExceptionFilter],
 })
 export class SystemHealthModule {}

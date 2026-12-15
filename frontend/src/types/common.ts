@@ -19,6 +19,7 @@ export interface UserSession {
     organizationId: string;
     roleCode: string;
     branchId: string | null;
+    permissions?: string[] | null;
   }>;
 }
 

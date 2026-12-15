@@ -40,6 +40,7 @@ export interface UserSessionDto {
     organizationId: string;
     roleCode: string;
     branchId: string | null;
+    permissions: string[] | null;
   }>;
 }
 
@@ -257,6 +258,7 @@ export class AuthService {
           organizationId: r.organizationId,
           roleCode: r.roleCode,
           branchId: r.branchId,
+          permissions: Array.isArray(r.permissions) ? (r.permissions as string[]) : null,
         })),
     };
   }

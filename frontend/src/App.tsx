@@ -19,6 +19,7 @@ import {
 } from 'lucide-react';
 import { AppShell } from './components/layout/AppShell';
 import type { NavItem } from './components/layout/AppShell';
+import { ErrorBoundary } from './components/ErrorBoundary';
 import { Badge } from './components/ui/Badge';
 import { Button } from './components/ui/Button';
 import { Modal } from './components/ui/Modal';
@@ -343,9 +344,11 @@ function AuthenticatedWorkspace(): JSX.Element {
 
 export function App(): JSX.Element {
   return (
-    <AuthProvider>
-      <AuthenticatedWorkspace />
-    </AuthProvider>
+    <ErrorBoundary>
+      <AuthProvider>
+        <AuthenticatedWorkspace />
+      </AuthProvider>
+    </ErrorBoundary>
   );
 }
 

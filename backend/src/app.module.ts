@@ -1,6 +1,6 @@
 import { Controller, Get, Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
-import { APP_GUARD, APP_INTERCEPTOR } from '@nestjs/core';
+import { APP_FILTER, APP_GUARD, APP_INTERCEPTOR } from '@nestjs/core';
 import { ScheduleModule } from '@nestjs/schedule';
 import { AuditInterceptor } from './core/audit/audit.interceptor';
 import { AuditModule } from './core/audit/audit.module';
@@ -13,6 +13,7 @@ import { OrganizationGuard } from './core/organizations/guards/organization.guar
 import { RolesGuard } from './core/organizations/guards/roles.guard';
 import { OrganizationsModule } from './core/organizations/organizations.module';
 import { StorageModule } from './core/storage/storage.module';
+import { GlobalExceptionFilter } from './core/system-health/global-exception.filter';
 import { SystemHealthModule } from './core/system-health/system-health.controller';
 import { UsersRbacModule } from './core/users-rbac/users-rbac.controller';
 import { ReiSegurancaModule } from './modules/rei-seguranca/rei-seguranca.module';
@@ -64,6 +65,10 @@ class HealthController {
     {
       provide: APP_INTERCEPTOR,
       useClass: AuditInterceptor,
+    },
+    {
+      provide: APP_FILTER,
+      useClass: GlobalExceptionFilter,
     },
   ],
 })

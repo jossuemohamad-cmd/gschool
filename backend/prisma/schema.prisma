@@ -90,6 +90,7 @@ model UserOrganizationRole {
   organizationId String  @map("organization_id")
   roleCode       String  @map("role_code")
   branchId       String? @map("branch_id")
+  permissions    Json?   @map("permissions")
 
   user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
   organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
@@ -97,6 +98,24 @@ model UserOrganizationRole {
   @@unique([userId, organizationId, roleCode])
   @@index([organizationId])
   @@map("user_organization_roles")
+}
+
+model SystemErrorLog {
+  id               String            @id @default(uuid())
+  source           String
+  organizationCode OrganizationCode? @map("organization_code")
+  userEmail        String?           @map("user_email")
+  method           String?
+  path             String?
+  statusCode       Int?              @map("status_code")
+  message          String
+  stackTrace       String?           @map("stack_trace")
+  resolved         Boolean           @default(false)
+  createdAt        DateTime          @default(now()) @map("created_at")
+
+  @@index([resolved, createdAt])
+  @@index([organizationCode, createdAt])
+  @@map("system_error_logs")
 }
 
 model AuditLog {
