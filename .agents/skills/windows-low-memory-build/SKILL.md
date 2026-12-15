@@ -21,3 +21,8 @@ Evitar processos aninhados (`npm` -> `nest` -> `tsc`) e limitar o `NewSpace` do 
 
 ## 3. Ligação Supabase (IPv4)
 - Se `db.<ref>.supabase.co:5432` falhar com `Can't reach database server` em redes IPv4, usar o **Session Pooler** na porta `5432` (ex.: `aws-1-eu-west-1.pooler.supabase.com:5432`) com utilizador `postgres.<ref>` e caracteres especiais da palavra-passe codificados em URL (`@` -> `%40`).
+
+## 4. Vercel Serverless, Prisma & PDF Nativo
+- **Password hashing:** Usar `bcryptjs` (JS puro) em vez de `bcrypt` nativo (bloqueado em builds serverless da Vercel).
+- **Build de Produção (`backend/package.json`):** `vercel-build` executa `prisma generate && prisma migrate deploy && ts-node --transpile-only prisma/seed.ts && nest build`.
+- **PDFs A4 em Serverless:** Como a Vercel não inclui Chromium, o fallback nativo PDF 1.4 (`backend/src/core/documents-export/pdf-fallback.ts`) embute os logótipos JPEG (`logos/*.jpg`). Garantir `"assets": ["**/*.jpg"]` em `backend/nest-cli.json` e validar `Test-Path .\dist\core\documents-export\logos\*.jpg` após `nest build`.
