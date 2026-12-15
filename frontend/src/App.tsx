@@ -29,6 +29,7 @@ import { AuditLogsPage } from './modules/auth/AuditLogsPage';
 import { LoginPage } from './modules/auth/LoginPage';
 import { TwoFactorModal } from './modules/auth/TwoFactorModal';
 import { UsersRbacPage } from './modules/auth/UsersRbacPage';
+import { HoldingAdminConsole } from './modules/holding/HoldingAdminConsole';
 import { ReiAssetsPage } from './modules/rei-seguranca/ReiAssetsPage';
 import { ReiContractsPage } from './modules/rei-seguranca/ReiContractsPage';
 import { ReiDashboardPage } from './modules/rei-seguranca/ReiDashboardPage';
@@ -50,8 +51,9 @@ import { formatDateMZ } from './utils/formatters';
 
 function AuthenticatedWorkspace(): JSX.Element {
   const queryClient = useQueryClient();
-  const { user, loading, logout } = useAuth();
+  const { user, loading, logout, switchOrganization } = useAuth();
   const [activeNavId, setActiveNavId] = useState<string>('dashboard');
+  const [holdingConsoleMode, setHoldingConsoleMode] = useState<boolean>(true);
   const [alertsOpen, setAlertsOpen] = useState(false);
   const [twoFactorOpen, setTwoFactorOpen] = useState(false);
 
@@ -82,6 +84,30 @@ function AuthenticatedWorkspace(): JSX.Element {
 
   if (!user) {
     return <LoginPage />;
+  }
+
+  if (user.isHoldingAdmin && holdingConsoleMode) {
+    return (
+      <>
+        <HoldingAdminConsole
+          user={user}
+          onEnterCompany={async (code) => {
+            await switchOrganization(code);
+            setActiveNavId('dashboard');
+            setHoldingConsoleMode(false);
+          }}
+          onOpenTwoFactor={() => setTwoFactorOpen(true)}
+          onLogout={() => {
+            setHoldingConsoleMode(true);
+            void logout();
+          }}
+        />
+        <TwoFactorModal
+          open={twoFactorOpen}
+          onClose={() => setTwoFactorOpen(false)}
+        />
+      </>
+    );
   }
 
   const activeOrgCode = user.activeOrganization.code;
@@ -251,7 +277,13 @@ function AuthenticatedWorkspace(): JSX.Element {
         unreadAlertsCount={alerts.length}
         onOpenAlerts={() => setAlertsOpen(true)}
         onOpenTwoFactor={() => setTwoFactorOpen(true)}
-        onLogout={() => void logout()}
+        onOpenHoldingConsole={
+          user.isHoldingAdmin ? () => setHoldingConsoleMode(true) : undefined
+        }
+        onLogout={() => {
+          setHoldingConsoleMode(true);
+          void logout();
+        }}
       >
         {renderContent()}
       </AppShell>

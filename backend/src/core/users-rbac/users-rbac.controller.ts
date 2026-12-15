@@ -11,11 +11,15 @@ import {
   Param,
   Patch,
   Post,
+  Query,
+  UseGuards,
 } from '@nestjs/common';
+import { OrganizationCode } from '@prisma/client';
 import * as bcrypt from 'bcryptjs';
 import {
   IsBoolean,
   IsEmail,
+  IsEnum,
   IsNotEmpty,
   IsOptional,
   IsString,
@@ -28,7 +32,7 @@ import {
   CurrentUser,
 } from '../auth/decorators/current-user.decorator';
 import { CurrentOrg } from '../organizations/decorators/current-org.decorator';
-import { Roles } from '../organizations/guards/roles.guard';
+import { HoldingAdminGuard } from '../organizations/guards/holding-admin.guard';
 
 export class CreateOrganizationUserDto {
   @IsString({ message: 'O nome completo é obrigatório.' })
@@ -47,6 +51,10 @@ export class CreateOrganizationUserDto {
   roleCode!: string;
 
   @IsOptional()
+  @IsEnum(OrganizationCode, { message: 'Instituição inválida (WAMIR ou REI_SEGURANCA).' })
+  organizationCode?: OrganizationCode;
+
+  @IsOptional()
   @IsString({ message: 'ID de delegação inválido.' })
   branchId?: string;
 }
@@ -56,9 +64,37 @@ export class UpdateUserStatusDto {
   active!: boolean;
 }
 
+export class UpdateUserRoleDto {
+  @IsString({ message: 'O código de perfil (roleCode) é obrigatório.' })
+  @IsNotEmpty({ message: 'O código de perfil (roleCode) é obrigatório.' })
+  roleCode!: string;
+
+  @IsOptional()
+  @IsString({ message: 'ID de delegação inválido.' })
+  branchId?: string | null;
+
+  @IsOptional()
+  @IsEnum(OrganizationCode, { message: 'Instituição inválida.' })
+  organizationCode?: OrganizationCode;
+}
+
+export class ResetUserPasswordDto {
+  @IsString({ message: 'A nova palavra-passe é obrigatória.' })
+  @MinLength(8, { message: 'A nova palavra-passe deve ter pelo menos 8 caracteres.' })
+  newPassword!: string;
+}
+
 @Injectable()
 export class UsersRbacService {
   constructor(private readonly prisma: PrismaService) {}
+
+  private ensureHoldingAdmin(actor: AuthenticatedUserPayload): void {
+    if (!actor.isHoldingAdmin) {
+      throw new ForbiddenException(
+        'Apenas o Administrador Único Holding pode cadastrar, atribuir perfis ou restringir utilizadores.',
+      );
+    }
+  }
 
   async listByOrganization(organizationId: string) {
     const roles = await this.prisma.userOrganizationRole.findMany({
@@ -75,12 +111,14 @@ export class UsersRbacService {
             createdAt: true,
           },
         },
+        organization: { select: { id: true, code: true, name: true } },
       },
       orderBy: { user: { createdAt: 'desc' } },
     });
 
     return roles.map((r) => ({
       id: r.user.id,
+      membershipId: r.id,
       name: r.user.name,
       email: r.user.email,
       isHoldingAdmin: r.user.isHoldingAdmin,
@@ -88,16 +126,85 @@ export class UsersRbacService {
       active: r.user.active,
       roleCode: r.roleCode,
       branchId: r.branchId,
+      organizationId: r.organizationId,
+      organizationCode: r.organization.code,
+      organizationName: r.organization.name,
       createdAt: r.user.createdAt,
     }));
   }
 
+  async listAllGlobal(actor: AuthenticatedUserPayload, organizationCode?: OrganizationCode) {
+    this.ensureHoldingAdmin(actor);
+
+    const [roles, branches] = await Promise.all([
+      this.prisma.userOrganizationRole.findMany({
+        where: organizationCode ? { organization: { code: organizationCode } } : undefined,
+        include: {
+          user: {
+            select: {
+              id: true,
+              name: true,
+              email: true,
+              isHoldingAdmin: true,
+              twoFactorEnabled: true,
+              active: true,
+              createdAt: true,
+            },
+          },
+          organization: { select: { id: true, code: true, name: true } },
+        },
+        orderBy: [{ organization: { code: 'asc' } }, { user: { createdAt: 'desc' } }],
+      }),
+      this.prisma.reiBranch.findMany({
+        select: { id: true, name: true, province: true },
+      }),
+    ]);
+
+    const branchMap = new Map(branches.map((b) => [b.id, `${b.province} — ${b.name}`]));
+
+    return roles.map((r) => ({
+      id: r.user.id,
+      membershipId: r.id,
+      name: r.user.name,
+      email: r.user.email,
+      isHoldingAdmin: r.user.isHoldingAdmin,
+      twoFactorEnabled: r.user.twoFactorEnabled,
+      active: r.user.active,
+      roleCode: r.roleCode,
+      branchId: r.branchId,
+      branchLabel: r.branchId ? (branchMap.get(r.branchId) ?? null) : null,
+      organizationId: r.organizationId,
+      organizationCode: r.organization.code,
+      organizationName: r.organization.name,
+      createdAt: r.user.createdAt,
+    }));
+  }
+
+  async listReiBranchesGlobal(actor: AuthenticatedUserPayload) {
+    this.ensureHoldingAdmin(actor);
+    return this.prisma.reiBranch.findMany({
+      orderBy: [{ province: 'asc' }, { name: 'asc' }],
+      select: { id: true, name: true, province: true },
+    });
+  }
+
   async createForOrganization(
-    organizationId: string,
+    activeOrganizationId: string,
     actor: AuthenticatedUserPayload,
     dto: CreateOrganizationUserDto,
   ) {
-    await this.ensureCanManageUsers(organizationId, actor);
+    this.ensureHoldingAdmin(actor);
+
+    let targetOrgId = activeOrganizationId;
+    if (dto.organizationCode) {
+      const org = await this.prisma.organization.findUnique({
+        where: { code: dto.organizationCode },
+      });
+      if (!org) {
+        throw new NotFoundException('Instituição seleccionada não encontrada.');
+      }
+      targetOrgId = org.id;
+    }
 
     const normalizedEmail = dto.email.toLowerCase().trim();
     const existing = await this.prisma.user.findUnique({
@@ -109,7 +216,7 @@ export class UsersRbacService {
 
     if (dto.branchId) {
       const branch = await this.prisma.reiBranch.findFirst({
-        where: { id: dto.branchId, organizationId },
+        where: { id: dto.branchId, organizationId: targetOrgId },
       });
       if (!branch) {
         throw new BadRequestException('Delegação inválida para esta instituição.');
@@ -141,7 +248,7 @@ export class UsersRbacService {
     const role = await this.prisma.userOrganizationRole.create({
       data: {
         userId: createdUser.id,
-        organizationId,
+        organizationId: targetOrgId,
         roleCode: dto.roleCode.trim().toUpperCase(),
         branchId: dto.branchId || null,
       },
@@ -151,26 +258,77 @@ export class UsersRbacService {
       ...createdUser,
       roleCode: role.roleCode,
       branchId: role.branchId,
+      organizationId: targetOrgId,
     };
   }
 
+  async updateUserRole(
+    actor: AuthenticatedUserPayload,
+    targetUserId: string,
+    dto: UpdateUserRoleDto,
+  ) {
+    this.ensureHoldingAdmin(actor);
+
+    const targetUser = await this.prisma.user.findUnique({
+      where: { id: targetUserId },
+    });
+    if (!targetUser) {
+      throw new NotFoundException('Utilizador não encontrado.');
+    }
+    if (targetUser.isHoldingAdmin) {
+      throw new BadRequestException('Não é permitido alterar o perfil do Administrador Único Holding.');
+    }
+
+    const membership = await this.prisma.userOrganizationRole.findFirst({
+      where: {
+        userId: targetUserId,
+        ...(dto.organizationCode
+          ? { organization: { code: dto.organizationCode } }
+          : {}),
+      },
+    });
+    if (!membership) {
+      throw new NotFoundException('Vínculo de instituição não encontrado para este utilizador.');
+    }
+
+    if (dto.branchId) {
+      const branch = await this.prisma.reiBranch.findFirst({
+        where: { id: dto.branchId, organizationId: membership.organizationId },
+      });
+      if (!branch) {
+        throw new BadRequestException('Delegação inválida para a instituição deste utilizador.');
+      }
+    }
+
+    return this.prisma.userOrganizationRole.update({
+      where: { id: membership.id },
+      data: {
+        roleCode: dto.roleCode.trim().toUpperCase(),
+        branchId: dto.branchId === '' ? null : (dto.branchId ?? null),
+      },
+    });
+  }
+
   async setUserStatus(
-    organizationId: string,
+    _organizationId: string,
     actor: AuthenticatedUserPayload,
     targetUserId: string,
     active: boolean,
   ) {
-    await this.ensureCanManageUsers(organizationId, actor);
+    this.ensureHoldingAdmin(actor);
 
     if (actor.sub === targetUserId && !active) {
       throw new BadRequestException('Não pode desactivar a sua própria conta.');
     }
 
-    const membership = await this.prisma.userOrganizationRole.findFirst({
-      where: { userId: targetUserId, organizationId },
+    const targetUser = await this.prisma.user.findUnique({
+      where: { id: targetUserId },
     });
-    if (!membership) {
-      throw new NotFoundException('Utilizador não encontrado nesta instituição.');
+    if (!targetUser) {
+      throw new NotFoundException('Utilizador não encontrado.');
+    }
+    if (targetUser.isHoldingAdmin && !active) {
+      throw new BadRequestException('Não é permitido suspender o Administrador Único Holding.');
     }
 
     return this.prisma.user.update({
@@ -180,38 +338,51 @@ export class UsersRbacService {
     });
   }
 
-  private async ensureCanManageUsers(
-    organizationId: string,
+  async resetUserPassword(
     actor: AuthenticatedUserPayload,
-  ): Promise<void> {
-    if (actor.isHoldingAdmin) {
-      return;
+    targetUserId: string,
+    newPassword: string,
+  ) {
+    this.ensureHoldingAdmin(actor);
+
+    const targetUser = await this.prisma.user.findUnique({
+      where: { id: targetUserId },
+    });
+    if (!targetUser) {
+      throw new NotFoundException('Utilizador não encontrado.');
     }
 
-    const adminRole = await this.prisma.userOrganizationRole.findFirst({
-      where: {
-        userId: actor.sub,
-        organizationId,
-        roleCode: { in: ['DIRECTOR_EXECUTIVO', 'ADMIN_ESCOLA', 'DIR_ADMINISTRATIVA'] },
-      },
+    const passwordHash = await bcrypt.hash(newPassword, 12);
+    await this.prisma.user.update({
+      where: { id: targetUserId },
+      data: { passwordHash },
     });
 
-    if (!adminRole) {
-      throw new ForbiddenException(
-        'Apenas a Direcção Executiva ou Administradores podem gerir utilizadores.',
-      );
-    }
+    return { ok: true, id: targetUser.id, email: targetUser.email };
   }
 }
 
 @Controller('users')
+@UseGuards(HoldingAdminGuard)
 export class UsersRbacController {
   constructor(private readonly usersService: UsersRbacService) {}
 
   @Get()
-  @Roles('ADMIN_ESCOLA', 'DIRECTOR_ESCOLA', 'DIRECTOR_EXECUTIVO', 'DIR_ADMINISTRATIVA')
   list(@CurrentOrg() organizationId: string) {
     return this.usersService.listByOrganization(organizationId);
+  }
+
+  @Get('all')
+  listAll(
+    @CurrentUser() actor: AuthenticatedUserPayload,
+    @Query('organizationCode') organizationCode?: OrganizationCode,
+  ) {
+    return this.usersService.listAllGlobal(actor, organizationCode);
+  }
+
+  @Get('branches')
+  listBranches(@CurrentUser() actor: AuthenticatedUserPayload) {
+    return this.usersService.listReiBranchesGlobal(actor);
   }
 
   @Post()
@@ -224,6 +395,16 @@ export class UsersRbacController {
     return this.usersService.createForOrganization(organizationId, actor, dto);
   }
 
+  @Patch(':id/role')
+  @Auditable('UserOrganizationRole')
+  updateRole(
+    @CurrentUser() actor: AuthenticatedUserPayload,
+    @Param('id') id: string,
+    @Body() dto: UpdateUserRoleDto,
+  ) {
+    return this.usersService.updateUserRole(actor, id, dto);
+  }
+
   @Patch(':id/status')
   @Auditable('User')
   updateStatus(
@@ -234,10 +415,21 @@ export class UsersRbacController {
   ) {
     return this.usersService.setUserStatus(organizationId, actor, id, dto.active);
   }
+
+  @Patch(':id/reset-password')
+  @Auditable('User')
+  resetPassword(
+    @CurrentUser() actor: AuthenticatedUserPayload,
+    @Param('id') id: string,
+    @Body() dto: ResetUserPasswordDto,
+  ) {
+    return this.usersService.resetUserPassword(actor, id, dto.newPassword);
+  }
 }
 
 @Module({
   controllers: [UsersRbacController],
-  providers: [UsersRbacService],
+  providers: [UsersRbacService, HoldingAdminGuard],
+  exports: [HoldingAdminGuard],
 })
 export class UsersRbacModule {}

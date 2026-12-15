@@ -433,6 +433,25 @@ export function LoginPage(): JSX.Element {
               Suporte: <strong className="text-[#082147] tabular-nums">+258 84 123 4567</strong>
             </span>
           </div>
+
+          <div className="hidden sm:block w-px h-7 bg-slate-300" aria-hidden="true" />
+
+          <button
+            type="button"
+            onClick={() => {
+              handleSelectCompany({
+                ...COMPANIES[0],
+                name: 'Administração Holding',
+                sector: 'Super Admin Único',
+                placeholderEmail: 'director@holding.mz',
+                buttonClass: 'bg-[#082147] hover:bg-[#051630] text-white',
+              });
+            }}
+            className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#082147] hover:text-[#1580C7] transition-colors"
+          >
+            <ShieldCheck className="w-4 h-4 text-[#B59449]" strokeWidth={2} />
+            <span>Administração Holding</span>
+          </button>
         </div>
       </div>
     </div>

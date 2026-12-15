@@ -13,6 +13,7 @@ import { OrganizationGuard } from './core/organizations/guards/organization.guar
 import { RolesGuard } from './core/organizations/guards/roles.guard';
 import { OrganizationsModule } from './core/organizations/organizations.module';
 import { StorageModule } from './core/storage/storage.module';
+import { SystemHealthModule } from './core/system-health/system-health.controller';
 import { UsersRbacModule } from './core/users-rbac/users-rbac.controller';
 import { ReiSegurancaModule } from './modules/rei-seguranca/rei-seguranca.module';
 import { WamirModule } from './modules/wamir/wamir.module';
@@ -42,6 +43,7 @@ class HealthController {
     DocumentsExportModule,
     NotificationsModule,
     UsersRbacModule,
+    SystemHealthModule,
     WamirModule,
     ReiSegurancaModule,
   ],

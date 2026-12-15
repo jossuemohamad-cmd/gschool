@@ -53,12 +53,13 @@ export function getUserPermissions(user: UserSession): UserPermissions {
     const isTreasury = roleCodes.has('TESOURARIA');
 
     if (isExecutive) {
-      ['courses', 'students', 'tuition', 'treasury', 'school-ops', 'users', 'audit'].forEach(
+      ['courses', 'students', 'tuition', 'treasury', 'school-ops', 'audit'].forEach(
         (id) => allowedNavIds.add(id),
       );
+      if (user.isHoldingAdmin) allowedNavIds.add('users');
     } else {
       if (isDirector) {
-        ['courses', 'students', 'tuition', 'treasury', 'school-ops', 'users', 'audit'].forEach(
+        ['courses', 'students', 'tuition', 'treasury', 'school-ops', 'audit'].forEach(
           (id) => allowedNavIds.add(id),
         );
       }
@@ -107,9 +108,9 @@ export function getUserPermissions(user: UserSession): UserPermissions {
       'finance',
       'payroll',
       'training',
-      'users',
       'audit',
     ].forEach((id) => allowedNavIds.add(id));
+    if (user.isHoldingAdmin) allowedNavIds.add('users');
   } else {
     if (isFin) {
       ['contracts', 'finance', 'payroll', 'audit'].forEach((id) => allowedNavIds.add(id));
@@ -120,7 +121,7 @@ export function getUserPermissions(user: UserSession): UserPermissions {
       );
     }
     if (isAdm) {
-      ['hr', 'assets', 'training', 'users', 'audit'].forEach((id) =>
+      ['hr', 'assets', 'training', 'audit'].forEach((id) =>
         allowedNavIds.add(id),
       );
     }

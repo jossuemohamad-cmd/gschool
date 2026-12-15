@@ -29,6 +29,7 @@ interface AppShellProps {
   unreadAlertsCount: number;
   onOpenAlerts?: () => void;
   onOpenTwoFactor?: () => void;
+  onOpenHoldingConsole?: () => void;
   onLogout: () => void;
   children: ReactNode;
 }
@@ -43,6 +44,7 @@ export function AppShell({
   unreadAlertsCount,
   onOpenAlerts,
   onOpenTwoFactor,
+  onOpenHoldingConsole,
   onLogout,
   children,
 }: AppShellProps): JSX.Element {
@@ -211,6 +213,18 @@ export function AppShell({
           </div>
 
           <div className="flex items-center gap-3">
+            {user.isHoldingAdmin && onOpenHoldingConsole ? (
+              <button
+                type="button"
+                onClick={onOpenHoldingConsole}
+                className="inline-flex items-center gap-1.5 px-3 h-9 rounded-md bg-[#082147] hover:bg-[#051630] text-white text-xs font-semibold transition-colors"
+                title="Voltar à Consola Global Holding"
+              >
+                <ShieldCheck className="w-4 h-4 text-[#B59449]" strokeWidth={2} />
+                <span className="hidden md:inline">Consola Holding</span>
+              </button>
+            ) : null}
+
             {onOpenTwoFactor ? (
               <button
                 type="button"

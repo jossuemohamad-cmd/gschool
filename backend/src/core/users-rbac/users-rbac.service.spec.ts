@@ -1,13 +1,17 @@
-import { ForbiddenException, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, NotFoundException } from '@nestjs/common';
 import type { PrismaService } from '../../prisma/prisma.service';
 import { UsersRbacService } from './users-rbac.controller';
 
-describe('UsersRbacService (Isolamento e Gestão de Perfis)', () => {
+describe('UsersRbacService (Apenas Super Admin Único Holding)', () => {
   const prisma = {
+    organization: {
+      findUnique: jest.fn(),
+    },
     userOrganizationRole: {
       findMany: jest.fn(),
       findFirst: jest.fn(),
       create: jest.fn(),
+      update: jest.fn(),
     },
     user: {
       findUnique: jest.fn(),
@@ -16,6 +20,7 @@ describe('UsersRbacService (Isolamento e Gestão de Perfis)', () => {
     },
     reiBranch: {
       findFirst: jest.fn(),
+      findMany: jest.fn(),
     },
   } as unknown as PrismaService;
 
@@ -25,16 +30,14 @@ describe('UsersRbacService (Isolamento e Gestão de Perfis)', () => {
     jest.clearAllMocks();
   });
 
-  it('deve impedir utilizador sem perfil administrativo (ex.: TESOURARIA) de criar utilizadores', async () => {
-    (prisma.userOrganizationRole.findFirst as jest.Mock).mockResolvedValue(null);
-
+  it('deve impedir qualquer utilizador não-HoldingAdmin (ex.: ADMIN_ESCOLA ou TESOURARIA) de criar utilizadores', async () => {
     await expect(
       service.createForOrganization(
         'org-wamir',
         {
-          sub: 'user-tesouraria',
-          email: 'tesouraria@wamir.mz',
-          name: 'Tesouraria',
+          sub: 'user-admin-escola',
+          email: 'admin@wamir.mz',
+          name: 'Admin Escola',
           isHoldingAdmin: false,
           organizationIds: ['org-wamir'],
         },
@@ -48,8 +51,25 @@ describe('UsersRbacService (Isolamento e Gestão de Perfis)', () => {
     ).rejects.toThrow(ForbiddenException);
   });
 
-  it('deve impedir alterar estado de utilizador pertencente a outra instituição', async () => {
-    (prisma.userOrganizationRole.findFirst as jest.Mock).mockResolvedValue(null);
+  it('deve impedir Super Admin de suspender a própria conta', async () => {
+    await expect(
+      service.setUserStatus(
+        'org-wamir',
+        {
+          sub: 'director-1',
+          email: 'director@holding.mz',
+          name: 'Super Admin',
+          isHoldingAdmin: true,
+          organizationIds: ['org-wamir', 'org-rei'],
+        },
+        'director-1',
+        false,
+      ),
+    ).rejects.toThrow(BadRequestException);
+  });
+
+  it('deve lançar NotFoundException ao alterar estado de utilizador inexistente', async () => {
+    (prisma.user.findUnique as jest.Mock).mockResolvedValue(null);
 
     await expect(
       service.setUserStatus(
@@ -57,11 +77,11 @@ describe('UsersRbacService (Isolamento e Gestão de Perfis)', () => {
         {
           sub: 'director-1',
           email: 'director@holding.mz',
-          name: 'Director',
+          name: 'Super Admin',
           isHoldingAdmin: true,
           organizationIds: ['org-wamir', 'org-rei'],
         },
-        'user-da-rei',
+        'user-inexistente',
         false,
       ),
     ).rejects.toThrow(NotFoundException);
