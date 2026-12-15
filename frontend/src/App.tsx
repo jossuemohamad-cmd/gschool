@@ -245,7 +245,7 @@ function AuthenticatedWorkspace(): JSX.Element {
       if (activeItem.id === 'students') return <WamirStudentsPage />;
       if (activeItem.id === 'tuition') return <WamirTuitionPage />;
       if (activeItem.id === 'treasury') return <WamirTreasuryPage />;
-      return <WamirDashboardPage />;
+      return <WamirDashboardPage onNavigate={setActiveNavId} />;
     }
 
     if (activeItem.id === 'hr') return <ReiHrPage />;
@@ -257,7 +257,7 @@ function AuthenticatedWorkspace(): JSX.Element {
     if (activeItem.id === 'finance') return <ReiFinancePage />;
     if (activeItem.id === 'payroll') return <ReiPayrollPage />;
     if (activeItem.id === 'training') return <ReiTrainingArchivePage />;
-    return <ReiDashboardPage />;
+    return <ReiDashboardPage onNavigate={setActiveNavId} />;
   };
 
   return (
