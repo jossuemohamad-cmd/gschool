@@ -1,14 +1,14 @@
-import { Controller, Get, Query } from '@nestjs/common';
+import { Controller, Get, Query, UseGuards } from '@nestjs/common';
 import { CurrentOrg } from '../organizations/decorators/current-org.decorator';
-import { Roles } from '../organizations/guards/roles.guard';
+import { HoldingAdminGuard } from '../organizations/guards/holding-admin.guard';
 import { AuditService } from './audit.service';
 
 @Controller('audit')
+@UseGuards(HoldingAdminGuard)
 export class AuditController {
   constructor(private readonly auditService: AuditService) {}
 
   @Get()
-  @Roles('ADMIN_ESCOLA', 'DIRECTOR_ESCOLA', 'DIRECTOR_EXECUTIVO', 'DIR_ADMINISTRATIVA', 'DIR_FINANCEIRA')
   async list(
     @CurrentOrg() organizationId: string,
     @Query('limit') limitRaw?: string,

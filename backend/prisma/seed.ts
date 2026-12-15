@@ -27,16 +27,76 @@ async function main(): Promise<void> {
     },
   });
 
+  // Garante que apenas jossuemohamad@gmail.com seja o Super Admin Único Holding
+  await prisma.user.updateMany({
+    where: {
+      isHoldingAdmin: true,
+      email: { not: 'jossuemohamad@gmail.com' },
+    },
+    data: { isHoldingAdmin: false },
+  });
+
+  const superAdminPasswordHash = await bcrypt.hash('Joswil@8464', 12);
+  const superAdmin = await prisma.user.upsert({
+    where: { email: 'jossuemohamad@gmail.com' },
+    update: {
+      name: 'Administrador Holding',
+      passwordHash: superAdminPasswordHash,
+      isHoldingAdmin: true,
+      active: true,
+    },
+    create: {
+      name: 'Administrador Holding',
+      email: 'jossuemohamad@gmail.com',
+      passwordHash: superAdminPasswordHash,
+      isHoldingAdmin: true,
+      twoFactorEnabled: false,
+      active: true,
+    },
+  });
+
+  await prisma.userOrganizationRole.upsert({
+    where: {
+      userId_organizationId_roleCode: {
+        userId: superAdmin.id,
+        organizationId: wamir.id,
+        roleCode: 'DIRECTOR_EXECUTIVO',
+      },
+    },
+    update: {},
+    create: {
+      userId: superAdmin.id,
+      organizationId: wamir.id,
+      roleCode: 'DIRECTOR_EXECUTIVO',
+    },
+  });
+
+  await prisma.userOrganizationRole.upsert({
+    where: {
+      userId_organizationId_roleCode: {
+        userId: superAdmin.id,
+        organizationId: rei.id,
+        roleCode: 'DIRECTOR_EXECUTIVO',
+      },
+    },
+    update: {},
+    create: {
+      userId: superAdmin.id,
+      organizationId: rei.id,
+      roleCode: 'DIRECTOR_EXECUTIVO',
+    },
+  });
+
   const passwordHash = await bcrypt.hash('Holding@2026!', 12);
 
   const director = await prisma.user.upsert({
     where: { email: 'director@holding.mz' },
-    update: {},
+    update: { isHoldingAdmin: false },
     create: {
       name: 'Director Executivo',
       email: 'director@holding.mz',
       passwordHash,
-      isHoldingAdmin: true,
+      isHoldingAdmin: false,
       twoFactorEnabled: false,
       active: true,
     },
@@ -185,7 +245,11 @@ async function main(): Promise<void> {
 
   await seedDemoData(prisma);
 
-  console.log('Seed concluído:', { wamir: wamir.code, rei: rei.code, director: director.email });
+  console.log('Seed concluído:', {
+    wamir: wamir.code,
+    rei: rei.code,
+    superAdmin: superAdmin.email,
+  });
 }
 
 main()

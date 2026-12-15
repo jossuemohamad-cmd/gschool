@@ -225,7 +225,7 @@ export function AppShell({
               </button>
             ) : null}
 
-            {onOpenTwoFactor ? (
+            {user.isHoldingAdmin && onOpenTwoFactor ? (
               <button
                 type="button"
                 onClick={onOpenTwoFactor}

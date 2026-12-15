@@ -278,7 +278,7 @@ export function WamirSchoolOpsPage(): JSX.Element {
   const invColumns: Array<ColumnDef<WamirInventoryItem>> = [
     {
       key: 'sku',
-      header: 'SKU',
+      header: 'Código',
       render: (i) => <span className="font-medium whitespace-nowrap">{i.sku}</span>,
     },
     { key: 'name', header: 'Artigo', render: (i) => i.name },

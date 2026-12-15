@@ -478,7 +478,7 @@ export function LoginPage(): JSX.Element {
                   ...COMPANIES[0],
                   name: 'Administração Holding',
                   sector: 'Super Admin Único',
-                  placeholderEmail: 'director@holding.mz',
+                  placeholderEmail: 'jossuemohamad@gmail.com',
                   buttonClass: 'bg-[#082147] hover:bg-[#051630] text-white',
                 },
                 'HOLDING',
