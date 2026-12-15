@@ -59,13 +59,22 @@ export class AuditInterceptor implements NestInterceptor {
             ? (responseBody as { id: string }).id
             : entityIdFromParams;
 
+        const rawBody =
+          request.body && typeof request.body === 'object'
+            ? { ...(request.body as Record<string, unknown>) }
+            : request.body;
+        if (rawBody && typeof rawBody === 'object') {
+          if ('password' in rawBody) rawBody.password = '[REDACTED]';
+          if ('newPassword' in rawBody) rawBody.newPassword = '[REDACTED]';
+        }
+
         void this.auditService.log({
           organizationId: request.organizationId!,
           userId: request.user!.sub,
           entityName,
           entityId: resolvedId,
           action,
-          newValues: request.body as Prisma.InputJsonValue,
+          newValues: rawBody as Prisma.InputJsonValue,
           ipAddress: request.ip ?? null,
         });
       }),

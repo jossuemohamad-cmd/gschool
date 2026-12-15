@@ -38,18 +38,7 @@ export class OrganizationGuard implements CanActivate {
 
     let resolvedOrg: { id: string; code?: OrganizationCode } | null = null;
 
-    if (user.activeOrgId) {
-      if (requestedHeader) {
-        const headerOrg = await this.resolveOrganization(requestedHeader);
-        if (!headerOrg || headerOrg.id !== user.activeOrgId) {
-          throw new ForbiddenException(
-            'Sessão isolada: não é permitido aceder a dados de outra instituição.',
-          );
-        }
-      }
-      resolvedOrg = await this.resolveOrganization(user.activeOrgId);
-      request.organizationId = user.activeOrgId;
-    } else if (user.isHoldingAdmin) {
+    if (user.isHoldingAdmin) {
       if (requestedHeader) {
         const org = await this.resolveOrganization(requestedHeader);
         if (!org) {
@@ -57,6 +46,9 @@ export class OrganizationGuard implements CanActivate {
         }
         resolvedOrg = org;
         request.organizationId = org.id;
+      } else if (user.activeOrgId) {
+        resolvedOrg = await this.resolveOrganization(user.activeOrgId);
+        request.organizationId = user.activeOrgId;
       } else if (user.organizationIds.length > 0) {
         request.organizationId = user.organizationIds[0];
         resolvedOrg = await this.resolveOrganization(user.organizationIds[0]);
@@ -71,6 +63,17 @@ export class OrganizationGuard implements CanActivate {
         resolvedOrg = defaultOrg;
         request.organizationId = defaultOrg.id;
       }
+    } else if (user.activeOrgId) {
+      if (requestedHeader) {
+        const headerOrg = await this.resolveOrganization(requestedHeader);
+        if (!headerOrg || headerOrg.id !== user.activeOrgId) {
+          throw new ForbiddenException(
+            'Sessão isolada: não é permitido aceder a dados de outra instituição.',
+          );
+        }
+      }
+      resolvedOrg = await this.resolveOrganization(user.activeOrgId);
+      request.organizationId = user.activeOrgId;
     } else {
       // Utilizador não-Holding: o organizationId é fixado pelas permissões do utilizador
       if (user.organizationIds.length === 0) {

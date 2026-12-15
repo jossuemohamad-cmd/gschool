@@ -238,40 +238,47 @@ export class UsersRbacService {
 
     const passwordHash = await bcrypt.hash(dto.password, 12);
 
-    const createdUser = await this.prisma.user.create({
-      data: {
-        name: dto.name.trim(),
-        email: normalizedEmail,
-        passwordHash,
-        isHoldingAdmin: false,
-        twoFactorEnabled: false,
-        active: true,
-      },
-      select: {
-        id: true,
-        name: true,
-        email: true,
-        isHoldingAdmin: true,
-        twoFactorEnabled: true,
-        active: true,
-        createdAt: true,
-      },
-    });
+    const { createdUser, role } = await this.prisma.$transaction(async (tx) => {
+      const user = await tx.user.create({
+        data: {
+          name: dto.name.trim(),
+          email: normalizedEmail,
+          passwordHash,
+          isHoldingAdmin: false,
+          twoFactorEnabled: false,
+          active: true,
+        },
+        select: {
+          id: true,
+          name: true,
+          email: true,
+          isHoldingAdmin: true,
+          twoFactorEnabled: true,
+          active: true,
+          createdAt: true,
+        },
+      });
 
-    const role = await this.prisma.userOrganizationRole.create({
-      data: {
-        userId: createdUser.id,
-        organizationId: targetOrgId,
-        roleCode: dto.roleCode.trim().toUpperCase(),
-        branchId: dto.branchId || null,
-        permissions: dto.permissions ? (dto.permissions as Prisma.InputJsonValue) : Prisma.JsonNull,
-      },
+      const createdRole = await tx.userOrganizationRole.create({
+        data: {
+          userId: user.id,
+          organizationId: targetOrgId,
+          roleCode: dto.roleCode.trim().toUpperCase(),
+          branchId: dto.branchId || null,
+          permissions: dto.permissions
+            ? (dto.permissions as Prisma.InputJsonValue)
+            : Prisma.JsonNull,
+        },
+      });
+
+      return { createdUser: user, role: createdRole };
     });
 
     return {
       ...createdUser,
       roleCode: role.roleCode,
       branchId: role.branchId,
+      permissions: Array.isArray(role.permissions) ? (role.permissions as string[]) : null,
       organizationId: targetOrgId,
     };
   }
