@@ -1,10 +1,10 @@
-import { PutObjectCommand, GetObjectCommand, S3Client } from '@aws-sdk/client-s3';
+import { GetObjectCommand, PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { randomUUID } from 'node:crypto';
-import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 import type { Readable } from 'node:stream';
+import { PrismaService } from '../../prisma/prisma.service';
 
 const ALLOWED_MIME_TYPES = new Set([
   'image/jpeg',
@@ -24,18 +24,16 @@ export interface UploadedFileResult {
 
 @Injectable()
 export class StorageService {
-  private readonly driver: 'local' | 's3';
-  private readonly localDir: string;
+  private readonly driver: 'db' | 's3';
   private readonly s3Client: S3Client | null;
   private readonly s3Bucket: string;
 
-  constructor(private readonly configService: ConfigService) {
-    const configuredDriver = this.configService.get<string>('STORAGE_DRIVER') ?? 'local';
-    this.driver = configuredDriver === 's3' ? 's3' : 'local';
-    const defaultLocalDir = process.env.VERCEL ? '/tmp/uploads' : './uploads';
-    this.localDir = path.resolve(
-      this.configService.get<string>('LOCAL_UPLOAD_DIR') ?? defaultLocalDir,
-    );
+  constructor(
+    private readonly configService: ConfigService,
+    private readonly prisma: PrismaService,
+  ) {
+    const configuredDriver = this.configService.get<string>('STORAGE_DRIVER') ?? 'db';
+    this.driver = configuredDriver === 's3' ? 's3' : 'db';
     this.s3Bucket =
       this.configService.get<string>('S3_BUCKET') ??
       this.configService.get<string>('S3_BUCKET_NAME') ??
@@ -86,9 +84,15 @@ export class StorageService {
         }),
       );
     } else {
-      const targetPath = path.join(this.localDir, key);
-      await fs.mkdir(path.dirname(targetPath), { recursive: true });
-      await fs.writeFile(targetPath, file.buffer);
+      await this.prisma.storedFile.create({
+        data: {
+          organizationId,
+          key,
+          mimeType: file.mimetype,
+          size: file.size,
+          data: file.buffer,
+        },
+      });
     }
 
     return {
@@ -99,13 +103,14 @@ export class StorageService {
     };
   }
 
-  async getFileBuffer(organizationId: string, key: string): Promise<{ buffer: Buffer; mimeType: string }> {
+  async getFileBuffer(
+    organizationId: string,
+    key: string,
+  ): Promise<{ buffer: Buffer; mimeType: string }> {
     const normalized = key.replace(/\\/g, '/').replace(/^\/+/, '');
     if (!normalized.startsWith(`${organizationId}/`) || normalized.includes('..')) {
       throw new NotFoundException('Ficheiro não encontrado ou acesso não autorizado.');
     }
-
-    const mimeType = this.guessMimeType(normalized);
 
     if (this.driver === 's3' && this.s3Client) {
       const response = await this.s3Client.send(
@@ -119,16 +124,23 @@ export class StorageService {
       for await (const chunk of stream) {
         chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk as Uint8Array));
       }
-      return { buffer: Buffer.concat(chunks), mimeType };
+      return {
+        buffer: Buffer.concat(chunks),
+        mimeType: this.guessMimeType(normalized),
+      };
     }
 
-    const fullPath = path.join(this.localDir, normalized);
-    try {
-      const buffer = await fs.readFile(fullPath);
-      return { buffer, mimeType };
-    } catch {
+    const stored = await this.prisma.storedFile.findFirst({
+      where: { organizationId, key: normalized },
+    });
+    if (!stored) {
       throw new NotFoundException('Ficheiro não encontrado.');
     }
+
+    return {
+      buffer: Buffer.from(stored.data),
+      mimeType: stored.mimeType || this.guessMimeType(normalized),
+    };
   }
 
   private guessMimeType(filePath: string): string {

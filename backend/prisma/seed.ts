@@ -1,10 +1,10 @@
-import { OrganizationCode, Prisma, PrismaClient } from '@prisma/client';
+import { OrganizationCode, PrismaClient } from '@prisma/client';
 import * as bcrypt from 'bcryptjs';
-import { seedDemoData } from './seed-demo';
 
 const prisma = new PrismaClient();
 
 async function main(): Promise<void> {
+  // 1. Instituições da Holding
   const wamir = await prisma.organization.upsert({
     where: { code: OrganizationCode.WAMIR },
     update: { logoUrl: '/logos/wamir-school.png' },
@@ -21,13 +21,13 @@ async function main(): Promise<void> {
     update: { logoUrl: '/logos/rei-seguranca.png' },
     create: {
       code: OrganizationCode.REI_SEGURANCA,
-      name: 'Rei Segurança',
+      name: 'Rei Segurança Privada, Lda',
       nuit: '400100202',
       logoUrl: '/logos/rei-seguranca.png',
     },
   });
 
-  // Garante que apenas jossuemohamad@gmail.com seja o Super Admin Único Holding
+  // 2. Super Admin Único Holding
   await prisma.user.updateMany({
     where: {
       isHoldingAdmin: true,
@@ -55,89 +55,32 @@ async function main(): Promise<void> {
     },
   });
 
-  await prisma.userOrganizationRole.upsert({
-    where: {
-      userId_organizationId_roleCode: {
+  for (const org of [wamir, rei]) {
+    await prisma.userOrganizationRole.upsert({
+      where: {
+        userId_organizationId_roleCode: {
+          userId: superAdmin.id,
+          organizationId: org.id,
+          roleCode: 'DIRECTOR_EXECUTIVO',
+        },
+      },
+      update: {},
+      create: {
         userId: superAdmin.id,
-        organizationId: wamir.id,
+        organizationId: org.id,
         roleCode: 'DIRECTOR_EXECUTIVO',
       },
-    },
-    update: {},
-    create: {
-      userId: superAdmin.id,
-      organizationId: wamir.id,
-      roleCode: 'DIRECTOR_EXECUTIVO',
-    },
-  });
+    });
+  }
 
-  await prisma.userOrganizationRole.upsert({
-    where: {
-      userId_organizationId_roleCode: {
-        userId: superAdmin.id,
-        organizationId: rei.id,
-        roleCode: 'DIRECTOR_EXECUTIVO',
-      },
-    },
-    update: {},
-    create: {
-      userId: superAdmin.id,
-      organizationId: rei.id,
-      roleCode: 'DIRECTOR_EXECUTIVO',
-    },
-  });
-
-  const passwordHash = await bcrypt.hash('Holding@2026!', 12);
-
-  const director = await prisma.user.upsert({
-    where: { email: 'director@holding.mz' },
-    update: { isHoldingAdmin: false },
-    create: {
-      name: 'Director Executivo',
-      email: 'director@holding.mz',
-      passwordHash,
-      isHoldingAdmin: false,
-      twoFactorEnabled: false,
-      active: true,
-    },
-  });
-
-  await prisma.userOrganizationRole.upsert({
-    where: {
-      userId_organizationId_roleCode: {
-        userId: director.id,
-        organizationId: wamir.id,
-        roleCode: 'DIRECTOR_EXECUTIVO',
-      },
-    },
-    update: {},
-    create: {
-      userId: director.id,
-      organizationId: wamir.id,
-      roleCode: 'DIRECTOR_EXECUTIVO',
-    },
-  });
-
-  await prisma.userOrganizationRole.upsert({
-    where: {
-      userId_organizationId_roleCode: {
-        userId: director.id,
-        organizationId: rei.id,
-        roleCode: 'DIRECTOR_EXECUTIVO',
-      },
-    },
-    update: {},
-    create: {
-      userId: director.id,
-      organizationId: rei.id,
-      roleCode: 'DIRECTOR_EXECUTIVO',
-    },
-  });
-
+  // 3. Utilizador Principal — Wamir International School
   const wamirPasswordHash = await bcrypt.hash('Wamir@2026!', 12);
   const wamirAdmin = await prisma.user.upsert({
     where: { email: 'admin@wamir.mz' },
-    update: {},
+    update: {
+      isHoldingAdmin: false,
+      active: true,
+    },
     create: {
       name: 'Administração Wamir',
       email: 'admin@wamir.mz',
@@ -164,10 +107,14 @@ async function main(): Promise<void> {
     },
   });
 
+  // 4. Utilizador Principal — Rei Segurança Privada, Lda
   const reiPasswordHash = await bcrypt.hash('Rei@2026!', 12);
   const reiAdmin = await prisma.user.upsert({
     where: { email: 'admin@reiseguranca.mz' },
-    update: {},
+    update: {
+      isHoldingAdmin: false,
+      active: true,
+    },
     create: {
       name: 'Direcção Rei Segurança',
       email: 'admin@reiseguranca.mz',
@@ -194,61 +141,9 @@ async function main(): Promise<void> {
     },
   });
 
-  const wamirCourses = [
-    { name: 'Inglês', monthlyTuitionFee: '1550.00' },
-    { name: 'Informática', monthlyTuitionFee: '1550.00' },
-    { name: 'Contabilidade Básica com Recursos Humanos', monthlyTuitionFee: '1550.00' },
-    { name: 'Higiene, Segurança e Meio Ambiente no Trabalho (HSMAT)', monthlyTuitionFee: '1550.00' },
-    { name: 'Recepção, Mesa e Bar', monthlyTuitionFee: '1550.00' },
-    { name: 'Eletricidade Instaladora', monthlyTuitionFee: '2000.00' },
-    { name: 'Refrigeração e Climatização', monthlyTuitionFee: '2500.00' },
-    { name: 'Culinária Geral', monthlyTuitionFee: '2500.00' },
-  ];
-
-  for (const course of wamirCourses) {
-    const savedCourse = await prisma.wamirCourse.upsert({
-      where: {
-        organizationId_name: {
-          organizationId: wamir.id,
-          name: course.name,
-        },
-      },
-      update: {},
-      create: {
-        organizationId: wamir.id,
-        name: course.name,
-        monthlyTuitionFee: new Prisma.Decimal(course.monthlyTuitionFee),
-      },
-    });
-
-    const classExists = await prisma.wamirClass.findFirst({
-      where: {
-        organizationId: wamir.id,
-        courseId: savedCourse.id,
-        academicYear: 2026,
-      },
-    });
-
-    if (!classExists) {
-      await prisma.wamirClass.create({
-        data: {
-          organizationId: wamir.id,
-          courseId: savedCourse.id,
-          name: 'Turma A',
-          shift: 'Manhã',
-          academicYear: 2026,
-          monthlyTuitionFee: savedCourse.monthlyTuitionFee,
-        },
-      });
-    }
-  }
-
-  await seedDemoData(prisma);
-
-  console.log('Seed concluído:', {
-    wamir: wamir.code,
-    rei: rei.code,
-    superAdmin: superAdmin.email,
+  console.log('Seed limpo concluído:', {
+    organizations: [wamir.code, rei.code],
+    accounts: [superAdmin.email, wamirAdmin.email, reiAdmin.email],
   });
 }
 
