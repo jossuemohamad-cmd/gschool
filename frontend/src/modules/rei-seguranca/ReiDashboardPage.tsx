@@ -22,7 +22,7 @@ import {
   type DonutSegment,
 } from '../../components/dashboard/DashboardWidgets';
 import { apiFetch, downloadAuthenticatedFile } from '../../lib/api';
-import { formatCurrencyMT } from '../../utils/formatters';
+import { formatCurrencyMT, formatMonthLabel, getInitials } from '../../utils/formatters';
 import type {
   ReiBranchItem,
   ReiContractItem,
@@ -32,36 +32,6 @@ import type {
 
 interface ReiDashboardPageProps {
   onNavigate?: (navId: string) => void;
-}
-
-const MONTH_SHORT_PT = [
-  'Jan',
-  'Fev',
-  'Mar',
-  'Abr',
-  'Mai',
-  'Jun',
-  'Jul',
-  'Ago',
-  'Set',
-  'Out',
-  'Nov',
-  'Dez',
-];
-
-function formatMonthLabel(ym: string): string {
-  const parts = ym.split('-');
-  if (parts.length !== 2) return ym;
-  const m = Number.parseInt(parts[1], 10);
-  if (Number.isNaN(m) || m < 1 || m > 12) return ym;
-  return `${MONTH_SHORT_PT[m - 1]} ${parts[0].slice(2)}`;
-}
-
-function getInitials(name: string): string {
-  const words = name.trim().split(/\s+/).filter(Boolean);
-  if (words.length === 0) return 'RS';
-  if (words.length === 1) return words[0].slice(0, 2).toUpperCase();
-  return `${words[0][0]}${words[words.length - 1][0]}`.toUpperCase();
 }
 
 export function ReiDashboardPage({ onNavigate }: ReiDashboardPageProps): JSX.Element {
@@ -173,8 +143,10 @@ export function ReiDashboardPage({ onNavigate }: ReiDashboardPageProps): JSX.Ele
   const handleExportCashflow = async (): Promise<void> => {
     setExporting(true);
     try {
+      const qs = new URLSearchParams({ format: 'pdf' });
+      if (branchId) qs.set('branchId', branchId);
       await downloadAuthenticatedFile(
-        '/rei/finance/reports/cashflow?format=pdf',
+        `/rei/finance/reports/cashflow?${qs.toString()}`,
         'fluxo-caixa-rei-seguranca.pdf',
       );
     } finally {
@@ -191,14 +163,9 @@ export function ReiDashboardPage({ onNavigate }: ReiDashboardPageProps): JSX.Ele
     <div className="space-y-6">
       {/* Cabeçalho estilo Executivo */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
-        <div>
-          <h2 className="text-xl font-bold text-[#0B5E7D] tracking-tight">
-            Dashboard Executivo — Rei Segurança
-          </h2>
-          <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
-            Monitorização de contratos, vigilantes, postos operacionais e receitas por delegação.
-          </p>
-        </div>
+        <p className="text-xs sm:text-sm text-slate-500">
+          Monitorização de contratos, vigilantes, postos operacionais e receitas por delegação.
+        </p>
 
         <div className="flex flex-wrap items-center gap-2.5">
           <select
@@ -210,7 +177,7 @@ export function ReiDashboardPage({ onNavigate }: ReiDashboardPageProps): JSX.Ele
             <option value="">Todas as Delegações</option>
             {branches.map((b) => (
               <option key={b.id} value={b.id}>
-                {b.name} ({b.province})
+                {b.province} — {b.name}
               </option>
             ))}
           </select>
@@ -222,7 +189,7 @@ export function ReiDashboardPage({ onNavigate }: ReiDashboardPageProps): JSX.Ele
             className="inline-flex items-center justify-center gap-2 h-10 px-5 rounded-full bg-[#0B5E7D] hover:bg-[#094D67] text-white text-xs font-semibold shadow-sm transition-colors disabled:opacity-60"
           >
             <Download className="w-4 h-4 text-[#7DD3FC]" strokeWidth={2} />
-            {exporting ? 'A gerar PDF...' : 'Exportar Relatório PDF'}
+            {exporting ? 'A gerar PDF...' : 'Fluxo de Caixa PDF'}
           </button>
         </div>
       </div>

@@ -148,3 +148,16 @@ export async function downloadAuthenticatedFile(
 
   setTimeout(() => URL.revokeObjectURL(objectUrl), 60_000);
 }
+
+export async function uploadStorageFile(file: File, folder: string): Promise<string> {
+  const formData = new FormData();
+  formData.append('file', file);
+  const res = await apiFetch<{ url: string }>(
+    `/storage/upload?folder=${encodeURIComponent(folder)}`,
+    {
+      method: 'POST',
+      body: formData,
+    },
+  );
+  return res.url;
+}

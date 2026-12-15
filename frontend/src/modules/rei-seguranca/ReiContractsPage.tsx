@@ -67,30 +67,10 @@ export function ReiContractsPage(): JSX.Element {
     queryFn: () => apiFetch<ReiContractItem[]>('/rei/contracts'),
   });
 
-  const clientMutation = useMutation({
+  const saveClientMutation = useMutation({
     mutationFn: () =>
-      apiFetch('/rei/clients', {
-        method: 'POST',
-        body: JSON.stringify({
-          name: clientName,
-          nuit: clientNuit,
-          contactPerson,
-          phone: clientPhone,
-          email: clientEmail || undefined,
-          address: clientAddress,
-        }),
-      }),
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: ['rei', 'clients'] });
-      setClientModalOpen(false);
-      setClientName('');
-    },
-  });
-
-  const updateClientMutation = useMutation({
-    mutationFn: () =>
-      apiFetch(`/rei/clients/${editingClient!.id}`, {
-        method: 'PATCH',
+      apiFetch(editingClient ? `/rei/clients/${editingClient.id}` : '/rei/clients', {
+        method: editingClient ? 'PATCH' : 'POST',
         body: JSON.stringify({
           name: clientName,
           nuit: clientNuit,
@@ -102,6 +82,7 @@ export function ReiContractsPage(): JSX.Element {
       }),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ['rei'] });
+      setClientModalOpen(false);
       setEditingClient(null);
       setClientName('');
     },
@@ -242,17 +223,31 @@ export function ReiContractsPage(): JSX.Element {
     },
   ];
 
+  const viewModeToggle = (
+    <div className="flex items-center gap-2">
+      <Button
+        variant={viewMode === 'contracts' ? 'primary' : 'secondary'}
+        className="h-9 px-3 text-xs"
+        onClick={() => setViewMode('contracts')}
+      >
+        Contratos ({contracts.length})
+      </Button>
+      <Button
+        variant={viewMode === 'clients' ? 'primary' : 'secondary'}
+        className="h-9 px-3 text-xs"
+        onClick={() => setViewMode('clients')}
+      >
+        Clientes ({clients.length})
+      </Button>
+    </div>
+  );
+
   return (
     <div className="space-y-4">
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-        <div>
-          <h2 className="text-base font-semibold text-slate-900">
-            Clientes &amp; Contratos
-          </h2>
-          <p className="text-xs text-slate-500">
-            {clients.length} cliente(s) registado(s).
-          </p>
-        </div>
+        <p className="text-xs sm:text-sm text-slate-500">
+          Gestão da carteira de clientes, contratos de segurança, renovações e rentabilidade.
+        </p>
         <div className="flex flex-wrap gap-2">
           <Button
             variant="secondary"
@@ -287,16 +282,7 @@ export function ReiContractsPage(): JSX.Element {
           columns={columns}
           data={contracts}
           keyExtractor={(c) => c.id}
-          filters={
-            <div className="flex items-center gap-2">
-              <Button variant="primary" className="h-9 px-3 text-xs" onClick={() => setViewMode('contracts')}>
-                Contratos ({contracts.length})
-              </Button>
-              <Button variant="secondary" className="h-9 px-3 text-xs" onClick={() => setViewMode('clients')}>
-                Clientes ({clients.length})
-              </Button>
-            </div>
-          }
+          filters={viewModeToggle}
           onExportPdf={() => void downloadAuthenticatedFile('/rei/finance/reports/profitability?format=pdf')}
           onExportExcel={() =>
             void downloadAuthenticatedFile(
@@ -310,16 +296,7 @@ export function ReiContractsPage(): JSX.Element {
           columns={clientColumns}
           data={clients}
           keyExtractor={(cl) => cl.id}
-          filters={
-            <div className="flex items-center gap-2">
-              <Button variant="secondary" className="h-9 px-3 text-xs" onClick={() => setViewMode('contracts')}>
-                Contratos ({contracts.length})
-              </Button>
-              <Button variant="primary" className="h-9 px-3 text-xs" onClick={() => setViewMode('clients')}>
-                Clientes ({clients.length})
-              </Button>
-            </div>
-          }
+          filters={viewModeToggle}
         />
       )}
 
@@ -334,11 +311,7 @@ export function ReiContractsPage(): JSX.Element {
         <form
           onSubmit={(e: FormEvent<HTMLFormElement>) => {
             e.preventDefault();
-            if (editingClient) {
-              updateClientMutation.mutate();
-            } else {
-              clientMutation.mutate();
-            }
+            saveClientMutation.mutate();
           }}
           className="space-y-4"
         >
@@ -358,7 +331,7 @@ export function ReiContractsPage(): JSX.Element {
             >
               Cancelar
             </Button>
-            <Button type="submit" disabled={clientMutation.isPending || updateClientMutation.isPending}>
+            <Button type="submit" disabled={saveClientMutation.isPending}>
               Guardar
             </Button>
           </div>

@@ -94,43 +94,7 @@ function AuthenticatedWorkspace(): JSX.Element {
   const canViewAuditMenu =
     canViewUsersMenu || user.roles.some((r) => r.roleCode === 'DIR_FINANCEIRA');
 
-  const wamirNav: NavItem[] = [
-    {
-      id: 'dashboard',
-      label: 'Visão Geral',
-      group: 'Wamir International School',
-      icon: <LayoutDashboard className="w-4 h-4" strokeWidth={1.75} />,
-    },
-    {
-      id: 'courses',
-      label: 'Cursos & Turmas',
-      group: 'Wamir International School',
-      icon: <BookOpen className="w-4 h-4" strokeWidth={1.75} />,
-    },
-    {
-      id: 'students',
-      label: 'Alunos & Inscrições',
-      group: 'Wamir International School',
-      icon: <GraduationCap className="w-4 h-4" strokeWidth={1.75} />,
-    },
-    {
-      id: 'tuition',
-      label: 'Propinas',
-      group: 'Wamir International School',
-      icon: <DollarSign className="w-4 h-4" strokeWidth={1.75} />,
-    },
-    {
-      id: 'treasury',
-      label: 'Caixa & Relatórios',
-      group: 'Wamir International School',
-      icon: <Wallet className="w-4 h-4" strokeWidth={1.75} />,
-    },
-    {
-      id: 'school-ops',
-      label: 'Operação Escolar',
-      group: 'Wamir International School',
-      icon: <ClipboardCheck className="w-4 h-4" strokeWidth={1.75} />,
-    },
+  const adminNav: NavItem[] = [
     ...(canViewUsersMenu
       ? [
           {
@@ -153,87 +117,108 @@ function AuthenticatedWorkspace(): JSX.Element {
       : []),
   ];
 
+  const wamirNav: NavItem[] = [
+    {
+      id: 'dashboard',
+      label: 'Visão Geral',
+      group: 'Gestão Escolar',
+      icon: <LayoutDashboard className="w-4 h-4" strokeWidth={1.75} />,
+    },
+    {
+      id: 'courses',
+      label: 'Cursos & Turmas',
+      group: 'Gestão Escolar',
+      icon: <BookOpen className="w-4 h-4" strokeWidth={1.75} />,
+    },
+    {
+      id: 'students',
+      label: 'Alunos & Inscrições',
+      group: 'Gestão Escolar',
+      icon: <GraduationCap className="w-4 h-4" strokeWidth={1.75} />,
+    },
+    {
+      id: 'tuition',
+      label: 'Propinas',
+      group: 'Gestão Escolar',
+      icon: <DollarSign className="w-4 h-4" strokeWidth={1.75} />,
+    },
+    {
+      id: 'treasury',
+      label: 'Caixa & Relatórios',
+      group: 'Gestão Escolar',
+      icon: <Wallet className="w-4 h-4" strokeWidth={1.75} />,
+    },
+    {
+      id: 'school-ops',
+      label: 'Operação Escolar',
+      group: 'Gestão Escolar',
+      icon: <ClipboardCheck className="w-4 h-4" strokeWidth={1.75} />,
+    },
+    ...adminNav,
+  ];
+
   const reiNav: NavItem[] = [
     {
       id: 'dashboard',
       label: 'Dashboard Executivo',
-      group: 'Rei Segurança',
+      group: 'Operações & Gestão',
       icon: <LayoutDashboard className="w-4 h-4" strokeWidth={1.75} />,
     },
     {
       id: 'hr',
       label: 'Recursos Humanos',
-      group: 'Rei Segurança',
+      group: 'Operações & Gestão',
       icon: <Users className="w-4 h-4" strokeWidth={1.75} />,
     },
     {
       id: 'operations',
       label: 'Postos & Escalas',
-      group: 'Rei Segurança',
+      group: 'Operações & Gestão',
       icon: <Shield className="w-4 h-4" strokeWidth={1.75} />,
     },
     {
       id: 'contracts',
       label: 'Clientes & Contratos',
-      group: 'Rei Segurança',
+      group: 'Operações & Gestão',
       icon: <FileText className="w-4 h-4" strokeWidth={1.75} />,
     },
     {
       id: 'supervision',
       label: 'Supervisão & Ocorrências',
-      group: 'Rei Segurança',
+      group: 'Operações & Gestão',
       icon: <ClipboardCheck className="w-4 h-4" strokeWidth={1.75} />,
     },
     {
       id: 'assets',
       label: 'Património',
-      group: 'Rei Segurança',
+      group: 'Operações & Gestão',
       icon: <Package className="w-4 h-4" strokeWidth={1.75} />,
     },
     {
       id: 'tenders',
       label: 'Concursos (UFSA)',
-      group: 'Rei Segurança',
+      group: 'Operações & Gestão',
       icon: <Briefcase className="w-4 h-4" strokeWidth={1.75} />,
     },
     {
       id: 'finance',
       label: 'Financeiro & IVA',
-      group: 'Rei Segurança',
+      group: 'Operações & Gestão',
       icon: <Building2 className="w-4 h-4" strokeWidth={1.75} />,
     },
     {
       id: 'payroll',
       label: 'Salários',
-      group: 'Rei Segurança',
+      group: 'Operações & Gestão',
       icon: <Wallet className="w-4 h-4" strokeWidth={1.75} />,
     },
     {
       id: 'training',
       label: 'Formação & Documentos',
-      group: 'Rei Segurança',
+      group: 'Operações & Gestão',
       icon: <Award className="w-4 h-4" strokeWidth={1.75} />,
     },
-    ...(canViewUsersMenu
-      ? [
-          {
-            id: 'users',
-            label: 'Utilizadores & Perfis',
-            group: 'Administração',
-            icon: <UserCog className="w-4 h-4" strokeWidth={1.75} />,
-          },
-        ]
-      : []),
-    ...(canViewAuditMenu
-      ? [
-          {
-            id: 'audit',
-            label: 'Auditoria',
-            group: 'Administração',
-            icon: <History className="w-4 h-4" strokeWidth={1.75} />,
-          },
-        ]
-      : []),
+    ...adminNav,
   ];
 
   const navItems = activeOrgCode === 'WAMIR' ? wamirNav : reiNav;
@@ -276,7 +261,7 @@ function AuthenticatedWorkspace(): JSX.Element {
         activeNavId={activeItem.id}
         onSelectNav={setActiveNavId}
         pageTitle={activeItem.label}
-        breadcrumb={user.activeOrganization.name}
+        breadcrumb={activeItem.group}
         unreadAlertsCount={alerts.length}
         onOpenAlerts={() => setAlertsOpen(true)}
         onOpenTwoFactor={() => setTwoFactorOpen(true)}

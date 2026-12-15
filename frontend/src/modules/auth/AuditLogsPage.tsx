@@ -58,14 +58,9 @@ export function AuditLogsPage(): JSX.Element {
 
   return (
     <div className="space-y-4">
-      <div>
-        <h2 className="text-base font-semibold text-slate-900">
-          Registo de Auditoria (Histórico de Alterações)
-        </h2>
-        <p className="text-xs text-slate-500">
-          Rastreio automático de operações críticas (criação, edição e eliminação) na instituição activa.
-        </p>
-      </div>
+      <p className="text-xs sm:text-sm text-slate-500">
+        Rastreio automático de operações críticas (criação, edição e eliminação) na instituição activa.
+      </p>
 
       <DataTable columns={columns} data={logs} keyExtractor={(l) => l.id} />
     </div>

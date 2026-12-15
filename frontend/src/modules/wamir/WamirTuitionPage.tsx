@@ -7,8 +7,7 @@ import { ConfirmModal } from '../../components/ui/ConfirmModal';
 import { DataTable, type ColumnDef } from '../../components/ui/DataTable';
 import { Input } from '../../components/ui/Input';
 import { Modal } from '../../components/ui/Modal';
-import { ApiError, apiFetch, downloadAuthenticatedFile } from '../../lib/api';
-import type { BadgeVariant } from '../../types/common';
+import { ApiError, apiFetch, downloadAuthenticatedFile, uploadStorageFile } from '../../lib/api';
 import { formatCurrencyMT, formatDateMZ } from '../../utils/formatters';
 import type {
   WamirClassItem,
@@ -16,30 +15,11 @@ import type {
   WamirTuitionItem,
   WamirTuitionStatus,
 } from './wamir.types';
-
-const STATUS_BADGE: Record<WamirTuitionStatus, { label: string; variant: BadgeVariant }> = {
-  PAID: { label: 'Pago', variant: 'success' },
-  PENDING: { label: 'Pendente', variant: 'warning' },
-  OVERDUE: { label: 'Em Atraso', variant: 'error' },
-  EXEMPT: { label: 'Isento', variant: 'neutral' },
-};
-
-function computeTuitionBreakdown(t: WamirTuitionItem): {
-  base: number;
-  discount: number;
-  fine: number;
-  net: number;
-  paid: number;
-  remaining: number;
-} {
-  const base = Number.parseFloat(t.amount || '0');
-  const discount = Number.parseFloat(t.discountAmount || '0');
-  const fine = Number.parseFloat(t.fineAmount || '0');
-  const net = Math.max(base - discount + fine, 0);
-  const paid = Number.parseFloat(t.paidAmount || '0');
-  const remaining = Math.max(net - paid, 0);
-  return { base, discount, fine, net, paid, remaining };
-}
+import {
+  WAMIR_PAYMENT_METHODS,
+  WAMIR_TUITION_STATUS_BADGE,
+  computeTuitionBreakdown,
+} from './wamir.utils';
 
 function buildWhatsAppReminderUrl(t: WamirTuitionItem): string {
   const digits = t.student.guardianPhone.replace(/\D/g, '');
@@ -52,16 +32,6 @@ function buildWhatsAppReminderUrl(t: WamirTuitionItem): string {
     `Pode regularizar na Tesouraria da *Wamir International School* (Numerário, M-Pesa, e-Mola ou Transferência Bancária).\n` +
     `Com os melhores cumprimentos,\nTesouraria — Wamir International School`;
   return `https://wa.me/${intlPhone}?text=${encodeURIComponent(message)}`;
-}
-
-async function uploadProofFile(file: File): Promise<string> {
-  const formData = new FormData();
-  formData.append('file', file);
-  const res = await apiFetch<{ url: string }>('/storage/upload?folder=wamir-comprovativos', {
-    method: 'POST',
-    body: formData,
-  });
-  return res.url;
 }
 
 export function WamirTuitionPage(): JSX.Element {
@@ -144,7 +114,7 @@ export function WamirTuitionPage(): JSX.Element {
     mutationFn: async (tuitionId: string) => {
       let proofUrl: string | undefined;
       if (proofFile) {
-        proofUrl = await uploadProofFile(proofFile);
+        proofUrl = await uploadStorageFile(proofFile, 'wamir-comprovativos');
       }
       return apiFetch(`/wamir/tuition/${tuitionId}/pay`, {
         method: 'POST',
@@ -242,7 +212,7 @@ export function WamirTuitionPage(): JSX.Element {
       key: 'status',
       header: 'Estado',
       render: (t) => {
-        const cfg = STATUS_BADGE[t.status];
+        const cfg = WAMIR_TUITION_STATUS_BADGE[t.status];
         const { paid, remaining } = computeTuitionBreakdown(t);
         return (
           <div className="flex flex-col gap-1 items-start">
@@ -259,88 +229,72 @@ export function WamirTuitionPage(): JSX.Element {
     {
       key: 'actions',
       header: 'Acções',
-      render: (t) =>
-        t.status === 'PENDING' || t.status === 'OVERDUE' ? (
-          <div className="flex flex-wrap items-center gap-2">
-            <Button
-              className="h-8 px-2.5 text-xs"
-              onClick={() => openPayModal(t)}
-              disabled={payMutation.isPending}
-            >
-              Liquidar
-            </Button>
-            <a
-              href={buildWhatsAppReminderUrl(t)}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex items-center gap-1 h-8 px-2.5 rounded-md bg-emerald-50 border border-emerald-200 text-emerald-700 hover:bg-emerald-100 text-xs font-medium whitespace-nowrap"
-              title={`Enviar lembrete WhatsApp para ${t.student.guardianName}`}
-            >
-              <MessageCircle className="w-3.5 h-3.5" strokeWidth={2} />
-              <span>WhatsApp</span>
-            </a>
-            <Button
-              variant="secondary"
-              className="h-8 px-2.5 text-xs"
-              onClick={() => setConfirmAction({ type: 'exempt', tuition: t })}
-              disabled={exemptMutation.isPending}
-            >
-              Isentar
-            </Button>
+      render: (t) => (
+        <div className="flex flex-wrap items-center gap-2">
+          {t.status === 'PENDING' || t.status === 'OVERDUE' ? (
+            <>
+              <Button
+                className="h-8 px-2.5 text-xs"
+                onClick={() => openPayModal(t)}
+                disabled={payMutation.isPending}
+              >
+                Liquidar
+              </Button>
+              <a
+                href={buildWhatsAppReminderUrl(t)}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1 h-8 px-2.5 rounded-md bg-emerald-50 border border-emerald-200 text-emerald-700 hover:bg-emerald-100 text-xs font-medium whitespace-nowrap"
+                title={`Enviar lembrete WhatsApp para ${t.student.guardianName}`}
+              >
+                <MessageCircle className="w-3.5 h-3.5" strokeWidth={2} />
+                <span>WhatsApp</span>
+              </a>
+              <Button
+                variant="secondary"
+                className="h-8 px-2.5 text-xs"
+                onClick={() => setConfirmAction({ type: 'exempt', tuition: t })}
+                disabled={exemptMutation.isPending}
+              >
+                Isentar
+              </Button>
+            </>
+          ) : (
+            <span className="text-xs text-slate-400 whitespace-nowrap">
+              {t.paidDate ? `Pago em ${formatDateMZ(t.paidDate)}` : 'Isento'}
+            </span>
+          )}
+          <button
+            type="button"
+            onClick={() => void downloadAuthenticatedFile(`/wamir/tuition/${t.id}/invoice`)}
+            className="inline-flex items-center gap-1 text-xs font-medium text-[#1A2942] hover:underline whitespace-nowrap"
+          >
+            <FileText className="w-3.5 h-3.5" strokeWidth={1.75} />
+            <span>Factura</span>
+          </button>
+          {t.status === 'PAID' && t.invoiceId && !t.invoiceId.startsWith('FAC-WAM-') ? (
             <button
               type="button"
               onClick={() =>
-                void downloadAuthenticatedFile(`/wamir/tuition/${t.id}/invoice`)
+                void downloadAuthenticatedFile(`/wamir/treasury/transactions/${t.invoiceId}/receipt`)
               }
               className="inline-flex items-center gap-1 text-xs font-medium text-[#1A2942] hover:underline whitespace-nowrap"
             >
               <FileText className="w-3.5 h-3.5" strokeWidth={1.75} />
-              <span>Factura</span>
+              <span>Recibo</span>
             </button>
-          </div>
-        ) : (
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="text-xs text-slate-400 whitespace-nowrap">
-              {t.paidDate ? `Pago em ${formatDateMZ(t.paidDate)}` : 'Isento'}
-            </span>
-            <button
-              type="button"
-              onClick={() =>
-                void downloadAuthenticatedFile(`/wamir/tuition/${t.id}/invoice`)
-              }
-              className="inline-flex items-center gap-1 text-xs font-medium text-slate-700 hover:underline whitespace-nowrap"
-            >
-              <FileText className="w-3.5 h-3.5" strokeWidth={1.75} />
-              <span>Factura</span>
-            </button>
-            {t.invoiceId && !t.invoiceId.startsWith('FAC-WAM-') ? (
-              <button
-                type="button"
-                onClick={() =>
-                  void downloadAuthenticatedFile(
-                    `/wamir/treasury/transactions/${t.invoiceId}/receipt`,
-                  )
-                }
-                className="inline-flex items-center gap-1 text-xs font-medium text-[#1A2942] hover:underline whitespace-nowrap"
-              >
-                <FileText className="w-3.5 h-3.5" strokeWidth={1.75} />
-                <span>Recibo</span>
-              </button>
-            ) : null}
-          </div>
-        ),
+          ) : null}
+        </div>
+      ),
     },
   ];
 
   return (
     <div className="space-y-4">
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-        <div>
-          <h2 className="text-base font-semibold text-slate-900">Gestão de Propinas</h2>
-          <p className="text-xs text-slate-500">
-            Controlo mensal com bolsas/descontos, multas automáticas, pagamentos parciais e cobrança via WhatsApp.
-          </p>
-        </div>
+        <p className="text-xs sm:text-sm text-slate-500">
+          Controlo mensal com bolsas/descontos, multas automáticas, pagamentos parciais e cobrança via WhatsApp.
+        </p>
         <div className="flex flex-wrap items-center gap-2">
           <Button
             variant="secondary"
@@ -477,11 +431,11 @@ export function WamirTuitionPage(): JSX.Element {
                   onChange={(e) => setPayMethod(e.target.value)}
                   className="w-full h-10 px-3 rounded-md border border-slate-300 bg-white text-sm"
                 >
-                  <option value="Numerário">Numerário</option>
-                  <option value="M-Pesa">M-Pesa</option>
-                  <option value="e-Mola">e-Mola</option>
-                  <option value="Transferência Bancária">Transferência Bancária</option>
-                  <option value="POS / Cartão">POS / Cartão</option>
+                  {WAMIR_PAYMENT_METHODS.map((m) => (
+                    <option key={m} value={m}>
+                      {m}
+                    </option>
+                  ))}
                 </select>
               </div>
               <Input

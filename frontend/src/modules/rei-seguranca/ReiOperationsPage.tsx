@@ -199,14 +199,9 @@ export function ReiOperationsPage(): JSX.Element {
   return (
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-        <div>
-          <h2 className="text-base font-semibold text-slate-900">
-            Postos de Segurança &amp; Presenças
-          </h2>
-          <p className="text-xs text-slate-500">
-            Gestão operacional de postos, escalas e assiduidade diária.
-          </p>
-        </div>
+        <p className="text-xs sm:text-sm text-slate-500">
+          Gestão operacional de postos, escalas e assiduidade diária.
+        </p>
         <div className="flex flex-wrap gap-2">
           <Button
             variant="secondary"

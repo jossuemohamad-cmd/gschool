@@ -8,7 +8,7 @@ import { DataTable, type ColumnDef } from '../../components/ui/DataTable';
 import { FileUploadPreview } from '../../components/ui/FileUploadPreview';
 import { Input } from '../../components/ui/Input';
 import { Modal } from '../../components/ui/Modal';
-import { ApiError, apiFetch, downloadAuthenticatedFile } from '../../lib/api';
+import { ApiError, apiFetch, downloadAuthenticatedFile, uploadStorageFile } from '../../lib/api';
 import { formatCurrencyMT, formatDateMZ } from '../../utils/formatters';
 import type {
   WamirClassItem,
@@ -18,6 +18,11 @@ import type {
   WamirTransactionItem,
   WamirTuitionItem,
 } from './wamir.types';
+import {
+  WAMIR_PAYMENT_METHODS,
+  WAMIR_TUITION_STATUS_BADGE,
+  computeTuitionBreakdown,
+} from './wamir.utils';
 
 interface StudentFinancialDetail extends WamirStudentItem {
   tuitions: WamirTuitionItem[];
@@ -32,23 +37,6 @@ interface GuardianStatementResponse {
     totalPaid: string;
     totalOutstanding: string;
   };
-}
-
-const TUITION_STATUS_LABEL: Record<string, string> = {
-  PAID: 'Pago',
-  PENDING: 'Pendente',
-  OVERDUE: 'Em Atraso',
-  EXEMPT: 'Isento',
-};
-
-async function uploadWamirFile(file: File, folder: string): Promise<string> {
-  const formData = new FormData();
-  formData.append('file', file);
-  const res = await apiFetch<{ url: string }>(`/storage/upload?folder=${folder}`, {
-    method: 'POST',
-    body: formData,
-  });
-  return res.url;
 }
 
 export function WamirStudentsPage(): JSX.Element {
@@ -120,8 +108,8 @@ export function WamirStudentsPage(): JSX.Element {
         );
       }
       const [idDocumentUrl, photoUrl] = await Promise.all([
-        uploadWamirFile(idDocumentFile, 'wamir-docs'),
-        uploadWamirFile(photoFile, 'wamir-fotos'),
+        uploadStorageFile(idDocumentFile, 'wamir-docs'),
+        uploadStorageFile(photoFile, 'wamir-fotos'),
       ]);
 
       return apiFetch('/wamir/students', {
@@ -317,12 +305,9 @@ export function WamirStudentsPage(): JSX.Element {
   return (
     <div className="space-y-4">
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-        <div>
-          <h2 className="text-base font-semibold text-slate-900">Alunos &amp; Inscrições</h2>
-          <p className="text-xs text-slate-500">
-            Inscrição requer BI/Cédula + Foto tipo passe e taxa de {formatCurrencyMT(250)}.
-          </p>
-        </div>
+        <p className="text-xs sm:text-sm text-slate-500">
+          Inscrição requer BI/Cédula + Foto tipo passe e taxa de {formatCurrencyMT(250)}.
+        </p>
         <div className="flex flex-wrap items-center gap-2">
           <Button
             variant="secondary"
@@ -541,10 +526,11 @@ export function WamirStudentsPage(): JSX.Element {
                 onChange={(e) => setPaymentMethod(e.target.value)}
                 className="h-9 px-3 rounded-md border border-slate-300 bg-white text-sm"
               >
-                <option value="Numerário">Numerário</option>
-                <option value="M-Pesa">M-Pesa</option>
-                <option value="e-Mola">e-Mola</option>
-                <option value="Transferência">Transferência</option>
+                {WAMIR_PAYMENT_METHODS.map((m) => (
+                  <option key={m} value={m}>
+                    {m}
+                  </option>
+                ))}
               </select>
             ) : null}
           </div>
@@ -574,24 +560,6 @@ export function WamirStudentsPage(): JSX.Element {
               <div><strong>Turma:</strong> {historyStudent.schoolClass.name}{historyStudent.schoolClass.shift ? ` (${historyStudent.schoolClass.shift})` : ''}</div>
               <div><strong>Encarregado:</strong> {historyStudent.guardianName}</div>
               <div><strong>Contacto:</strong> {historyStudent.guardianPhone}</div>
-              <div className="sm:col-span-2 flex flex-wrap items-center gap-3 pt-1">
-                <button
-                  type="button"
-                  onClick={() => void downloadAuthenticatedFile(historyStudent.idDocumentUrl)}
-                  className="inline-flex items-center gap-1 text-blue-900 font-medium hover:underline"
-                >
-                  <FileText className="w-3.5 h-3.5" strokeWidth={1.75} />
-                  <span>Abrir {historyStudent.idDocumentType} ({historyStudent.idDocumentNumber})</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => void downloadAuthenticatedFile(historyStudent.photoUrl)}
-                  className="inline-flex items-center gap-1 text-blue-900 font-medium hover:underline"
-                >
-                  <FileText className="w-3.5 h-3.5" strokeWidth={1.75} />
-                  <span>Abrir Foto Tipo Passe</span>
-                </button>
-              </div>
             </div>
 
             <div>
@@ -602,27 +570,29 @@ export function WamirStudentsPage(): JSX.Element {
                 <p className="text-xs text-slate-500">Sem propinas geradas.</p>
               ) : (
                 <div className="border border-slate-200 rounded-md divide-y divide-slate-200">
-                  {historyStudent.tuitions.map((t) => (
-                    <div key={t.id} className="px-3 py-2 flex items-center justify-between text-xs">
-                      <span>{t.referenceMonth} — Venc: {formatDateMZ(t.dueDate)}</span>
-                      <div className="flex items-center gap-2">
-                        <span className="tabular-nums font-medium">{formatCurrencyMT(t.amount)}</span>
-                        <Badge variant={t.status === 'PAID' ? 'success' : t.status === 'OVERDUE' ? 'error' : t.status === 'EXEMPT' ? 'neutral' : 'warning'}>
-                          {TUITION_STATUS_LABEL[t.status] ?? t.status}
-                        </Badge>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            void downloadAuthenticatedFile(`/wamir/tuition/${t.id}/invoice`)
-                          }
-                          className="inline-flex items-center gap-1 text-slate-700 hover:underline"
-                        >
-                          <FileText className="w-3.5 h-3.5" strokeWidth={1.75} />
-                          <span>Factura</span>
-                        </button>
+                  {historyStudent.tuitions.map((t) => {
+                    const cfg = WAMIR_TUITION_STATUS_BADGE[t.status];
+                    const { net } = computeTuitionBreakdown(t);
+                    return (
+                      <div key={t.id} className="px-3 py-2 flex items-center justify-between text-xs">
+                        <span>{t.referenceMonth} — Venc: {formatDateMZ(t.dueDate)}</span>
+                        <div className="flex items-center gap-2">
+                          <span className="tabular-nums font-medium">{formatCurrencyMT(net)}</span>
+                          <Badge variant={cfg.variant}>{cfg.label}</Badge>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              void downloadAuthenticatedFile(`/wamir/tuition/${t.id}/invoice`)
+                            }
+                            className="inline-flex items-center gap-1 text-slate-700 hover:underline"
+                          >
+                            <FileText className="w-3.5 h-3.5" strokeWidth={1.75} />
+                            <span>Factura</span>
+                          </button>
+                        </div>
                       </div>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               )}
             </div>
@@ -752,92 +722,83 @@ export function WamirStudentsPage(): JSX.Element {
               </div>
             ) : null}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              {(
+                [
+                  {
+                    title: 'Cartão de Estudante',
+                    desc: 'Identificação + Código QR',
+                    url: `/wamir/students/${docsStudent.id}/card`,
+                    filename: `cartao-${docsStudent.studentCode}.pdf`,
+                    iconBg: 'bg-[#1A2942]/10 text-[#1A2942]',
+                    Icon: CreditCard,
+                  },
+                  {
+                    title: 'Declaração de Frequência',
+                    desc: 'Comprovativo de matrícula',
+                    url: `/wamir/students/${docsStudent.id}/document?type=FREQUENCY`,
+                    filename: `declaracao-frequencia-${docsStudent.studentCode}.pdf`,
+                    iconBg: 'bg-[#B59449]/15 text-[#9A7A32]',
+                    Icon: FileText,
+                  },
+                  {
+                    title: 'Declaração para Estágio',
+                    desc: 'Estágio técnico-profissional',
+                    url: `/wamir/students/${docsStudent.id}/document?type=INTERNSHIP`,
+                    filename: `declaracao-estagio-${docsStudent.studentCode}.pdf`,
+                    iconBg: 'bg-[#1A2942]/10 text-[#1A2942]',
+                    Icon: FileText,
+                  },
+                  {
+                    title: 'Certificado de Conclusão',
+                    desc: 'Valida propinas em dia',
+                    url: `/wamir/students/${docsStudent.id}/document?type=CERTIFICATE`,
+                    filename: `certificado-${docsStudent.studentCode}.pdf`,
+                    iconBg: 'bg-[#B59449]/20 text-[#9A7A32]',
+                    Icon: Award,
+                  },
+                ] as const
+              ).map(({ title, desc, url, filename, iconBg, Icon }) => (
+                <button
+                  key={title}
+                  type="button"
+                  onClick={() => {
+                    setDocErrorMsg(null);
+                    void downloadAuthenticatedFile(url, filename).catch((err: unknown) =>
+                      setDocErrorMsg(err instanceof Error ? err.message : 'Erro ao gerar documento.'),
+                    );
+                  }}
+                  className="flex items-center gap-2.5 p-3 rounded-xl border border-slate-200 hover:border-[#1A2942] hover:bg-[#F7F9FC] text-left transition-colors"
+                >
+                  <span
+                    className={`w-9 h-9 rounded-lg flex items-center justify-center shrink-0 ${iconBg}`}
+                  >
+                    <Icon className="w-4 h-4" strokeWidth={1.75} />
+                  </span>
+                  <div>
+                    <p className="text-xs font-semibold text-slate-900">{title}</p>
+                    <p className="text-[11px] text-slate-500">{desc}</p>
+                  </div>
+                </button>
+              ))}
+            </div>
+            <div className="pt-2 border-t border-slate-200 flex flex-wrap items-center gap-4 text-xs">
               <button
                 type="button"
-                onClick={() => {
-                  setDocErrorMsg(null);
-                  void downloadAuthenticatedFile(
-                    `/wamir/students/${docsStudent.id}/card`,
-                    `cartao-${docsStudent.studentCode}.pdf`,
-                  ).catch((err: unknown) =>
-                    setDocErrorMsg(err instanceof Error ? err.message : 'Erro ao gerar cartão.'),
-                  );
-                }}
-                className="flex items-center gap-2.5 p-3 rounded-xl border border-slate-200 hover:border-[#1A2942] hover:bg-[#F7F9FC] text-left transition-colors"
+                onClick={() => void downloadAuthenticatedFile(docsStudent.idDocumentUrl)}
+                className="inline-flex items-center gap-1 text-[#1A2942] font-medium hover:underline"
               >
-                <span className="w-9 h-9 rounded-lg bg-[#1A2942]/10 text-[#1A2942] flex items-center justify-center shrink-0">
-                  <CreditCard className="w-4 h-4" strokeWidth={1.75} />
+                <FileText className="w-3.5 h-3.5" strokeWidth={1.75} />
+                <span>
+                  Ver {docsStudent.idDocumentType} ({docsStudent.idDocumentNumber})
                 </span>
-                <div>
-                  <p className="text-xs font-semibold text-slate-900">Cartão de Estudante</p>
-                  <p className="text-[11px] text-slate-500">Identificação + Código QR</p>
-                </div>
               </button>
-
               <button
                 type="button"
-                onClick={() => {
-                  setDocErrorMsg(null);
-                  void downloadAuthenticatedFile(
-                    `/wamir/students/${docsStudent.id}/document?type=FREQUENCY`,
-                    `declaracao-frequencia-${docsStudent.studentCode}.pdf`,
-                  ).catch((err: unknown) =>
-                    setDocErrorMsg(err instanceof Error ? err.message : 'Erro ao gerar declaração.'),
-                  );
-                }}
-                className="flex items-center gap-2.5 p-3 rounded-xl border border-slate-200 hover:border-[#1A2942] hover:bg-[#F7F9FC] text-left transition-colors"
+                onClick={() => void downloadAuthenticatedFile(docsStudent.photoUrl)}
+                className="inline-flex items-center gap-1 text-[#1A2942] font-medium hover:underline"
               >
-                <span className="w-9 h-9 rounded-lg bg-[#B59449]/15 text-[#9A7A32] flex items-center justify-center shrink-0">
-                  <FileText className="w-4 h-4" strokeWidth={1.75} />
-                </span>
-                <div>
-                  <p className="text-xs font-semibold text-slate-900">Declaração de Frequência</p>
-                  <p className="text-[11px] text-slate-500">Comprovativo de matrícula</p>
-                </div>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => {
-                  setDocErrorMsg(null);
-                  void downloadAuthenticatedFile(
-                    `/wamir/students/${docsStudent.id}/document?type=INTERNSHIP`,
-                    `declaracao-estagio-${docsStudent.studentCode}.pdf`,
-                  ).catch((err: unknown) =>
-                    setDocErrorMsg(err instanceof Error ? err.message : 'Erro ao gerar declaração.'),
-                  );
-                }}
-                className="flex items-center gap-2.5 p-3 rounded-xl border border-slate-200 hover:border-[#1A2942] hover:bg-[#F7F9FC] text-left transition-colors"
-              >
-                <span className="w-9 h-9 rounded-lg bg-[#1A2942]/10 text-[#1A2942] flex items-center justify-center shrink-0">
-                  <FileText className="w-4 h-4" strokeWidth={1.75} />
-                </span>
-                <div>
-                  <p className="text-xs font-semibold text-slate-900">Declaração para Estágio</p>
-                  <p className="text-[11px] text-slate-500">Estágio técnico-profissional</p>
-                </div>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => {
-                  setDocErrorMsg(null);
-                  void downloadAuthenticatedFile(
-                    `/wamir/students/${docsStudent.id}/document?type=CERTIFICATE`,
-                    `certificado-${docsStudent.studentCode}.pdf`,
-                  ).catch((err: unknown) =>
-                    setDocErrorMsg(err instanceof Error ? err.message : 'Erro ao gerar certificado.'),
-                  );
-                }}
-                className="flex items-center gap-2.5 p-3 rounded-xl border border-slate-200 hover:border-[#B59449] hover:bg-[#FDF8EC] text-left transition-colors"
-              >
-                <span className="w-9 h-9 rounded-lg bg-[#B59449]/20 text-[#9A7A32] flex items-center justify-center shrink-0">
-                  <Award className="w-4 h-4" strokeWidth={1.75} />
-                </span>
-                <div>
-                  <p className="text-xs font-semibold text-slate-900">Certificado de Conclusão</p>
-                  <p className="text-[11px] text-slate-500">Valida propinas em dia</p>
-                </div>
+                <FileText className="w-3.5 h-3.5" strokeWidth={1.75} />
+                <span>Ver Foto Tipo Passe</span>
               </button>
             </div>
             <div className="flex justify-end pt-2">
@@ -937,11 +898,11 @@ export function WamirStudentsPage(): JSX.Element {
                 onChange={(e) => setEnrollPayMethod(e.target.value)}
                 className="w-full h-10 px-3 rounded-md border border-slate-300 bg-white text-sm"
               >
-                <option value="Numerário">Numerário</option>
-                <option value="Transferência Bancária">Transferência Bancária</option>
-                <option value="M-Pesa">M-Pesa</option>
-                <option value="e-Mola">e-Mola</option>
-                <option value="POS / Cartão">POS / Cartão</option>
+                {WAMIR_PAYMENT_METHODS.map((m) => (
+                  <option key={m} value={m}>
+                    {m}
+                  </option>
+                ))}
               </select>
             </div>
             <div className="flex justify-end gap-2">

@@ -26,6 +26,7 @@ import type {
   WamirStudentItem,
   WamirTrainerItem,
 } from './wamir.types';
+import { WAMIR_PAYMENT_METHODS } from './wamir.utils';
 
 type OpsTab = 'attendance' | 'trainers' | 'inventory';
 
@@ -318,14 +319,9 @@ export function WamirSchoolOpsPage(): JSX.Element {
   return (
     <div className="space-y-5">
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-        <div>
-          <h2 className="text-base font-semibold text-[#1A2942]">
-            Operação Escolar — Wamir International School
-          </h2>
-          <p className="text-xs text-slate-500">
-            Controlo de assiduidade por turma, gestão de formadores e inventário de material didático e uniformes.
-          </p>
-        </div>
+        <p className="text-xs sm:text-sm text-slate-500">
+          Controlo de assiduidade por turma, gestão de formadores e inventário de material didático e uniformes.
+        </p>
 
         <div className="inline-flex rounded-xl bg-slate-100 p-1 text-xs font-medium self-start">
           {(
@@ -601,10 +597,11 @@ export function WamirSchoolOpsPage(): JSX.Element {
                 onChange={(e) => setPayTrainerMethod(e.target.value)}
                 className="w-full h-10 px-3 rounded-md border border-slate-300 bg-white text-sm"
               >
-                <option value="Transferência Bancária">Transferência Bancária</option>
-                <option value="Numerário">Numerário</option>
-                <option value="M-Pesa">M-Pesa</option>
-                <option value="e-Mola">e-Mola</option>
+                {WAMIR_PAYMENT_METHODS.map((m) => (
+                  <option key={m} value={m}>
+                    {m}
+                  </option>
+                ))}
               </select>
             </div>
             <Input
@@ -731,10 +728,11 @@ export function WamirSchoolOpsPage(): JSX.Element {
                   onChange={(e) => setSellMethod(e.target.value)}
                   className="w-full h-10 px-3 rounded-md border border-slate-300 bg-white text-sm"
                 >
-                  <option value="Numerário">Numerário</option>
-                  <option value="M-Pesa">M-Pesa</option>
-                  <option value="e-Mola">e-Mola</option>
-                  <option value="POS / Cartão">POS / Cartão</option>
+                  {WAMIR_PAYMENT_METHODS.map((m) => (
+                    <option key={m} value={m}>
+                      {m}
+                    </option>
+                  ))}
                 </select>
               </div>
             </div>

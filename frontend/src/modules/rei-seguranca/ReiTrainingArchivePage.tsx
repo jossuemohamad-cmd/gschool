@@ -7,7 +7,7 @@ import { DataTable, type ColumnDef } from '../../components/ui/DataTable';
 import { FileUploadPreview } from '../../components/ui/FileUploadPreview';
 import { Input } from '../../components/ui/Input';
 import { Modal } from '../../components/ui/Modal';
-import { apiFetch, downloadAuthenticatedFile } from '../../lib/api';
+import { apiFetch, downloadAuthenticatedFile, uploadStorageFile } from '../../lib/api';
 import { formatDateMZ } from '../../utils/formatters';
 import type { ReiEmployeeItem } from './rei.types';
 
@@ -65,13 +65,7 @@ export function ReiTrainingArchivePage(): JSX.Element {
     mutationFn: async () => {
       let certificateUrl: string | undefined;
       if (certFile) {
-        const fd = new FormData();
-        fd.append('file', certFile);
-        const uploaded = await apiFetch<{ url: string }>('/storage/upload?folder=certificados', {
-          method: 'POST',
-          body: fd,
-        });
-        certificateUrl = uploaded.url;
+        certificateUrl = await uploadStorageFile(certFile, 'certificados');
       }
 
       return apiFetch('/rei/training', {
@@ -97,19 +91,14 @@ export function ReiTrainingArchivePage(): JSX.Element {
   const docMutation = useMutation({
     mutationFn: async () => {
       if (!docFile) throw new Error('Seleccione o ficheiro do documento.');
-      const fd = new FormData();
-      fd.append('file', docFile);
-      const uploaded = await apiFetch<{ url: string }>('/storage/upload?folder=arquivo', {
-        method: 'POST',
-        body: fd,
-      });
+      const fileUrl = await uploadStorageFile(docFile, 'arquivo');
 
       return apiFetch('/rei/archive', {
         method: 'POST',
         body: JSON.stringify({
           title: docTitle,
           category: docCategory,
-          fileUrl: uploaded.url,
+          fileUrl,
           expiryDate: docExpiry || undefined,
         }),
       });
@@ -167,14 +156,9 @@ export function ReiTrainingArchivePage(): JSX.Element {
   return (
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-        <div>
-          <h2 className="text-base font-semibold text-slate-900">
-            Formação &amp; Arquivo Documental
-          </h2>
-          <p className="text-xs text-slate-500">
-            Certificados de formação e documentos institucionais (alvarás, licenças, certidões).
-          </p>
-        </div>
+        <p className="text-xs sm:text-sm text-slate-500">
+          Certificados de formação e documentos institucionais (alvarás, licenças, certidões).
+        </p>
         <div className="flex flex-wrap gap-2">
           <Button variant="secondary" onClick={() => setDocModalOpen(true)}>
             <Plus className="w-4 h-4" strokeWidth={1.75} />

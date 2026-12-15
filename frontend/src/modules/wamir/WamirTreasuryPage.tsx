@@ -16,6 +16,7 @@ import type {
   WamirTransactionItem,
   WamirTransactionType,
 } from './wamir.types';
+import { WAMIR_PAYMENT_METHODS } from './wamir.utils';
 
 export function WamirTreasuryPage(): JSX.Element {
   const queryClient = useQueryClient();
@@ -158,12 +159,23 @@ export function WamirTreasuryPage(): JSX.Element {
 
   const isOpen = Boolean(cashData?.current);
 
+  const handleExportReport = (format: 'pdf' | 'xlsx'): void => {
+    const qs = new URLSearchParams({ format });
+    if (reportType === 'daily') qs.set('date', reportDate);
+    else if (reportType === 'monthly') qs.set('month', reportMonth);
+    else qs.set('year', reportYear);
+    void downloadAuthenticatedFile(
+      `/wamir/treasury/reports/${reportType}?${qs.toString()}`,
+      format === 'xlsx' ? `wamir-${reportType}.xlsx` : undefined,
+    );
+  };
+
   return (
     <div className="space-y-4">
       <div className="bg-white border border-slate-200 rounded-lg p-4 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
           <div className="flex items-center gap-2">
-            <h2 className="text-base font-semibold text-slate-900">Caixa Diário &amp; Tesouraria</h2>
+            <h2 className="text-sm font-semibold text-slate-900">Estado do Caixa Diário</h2>
             <Badge variant={isOpen ? 'success' : 'warning'}>
               {isOpen ? 'CAIXA ABERTO' : 'CAIXA FECHADO'}
             </Badge>
@@ -324,23 +336,8 @@ export function WamirTreasuryPage(): JSX.Element {
             )}
           </div>
         }
-        onExportPdf={() => {
-          const qs = new URLSearchParams({ format: 'pdf' });
-          if (reportType === 'daily') qs.set('date', reportDate);
-          else if (reportType === 'monthly') qs.set('month', reportMonth);
-          else qs.set('year', reportYear);
-          void downloadAuthenticatedFile(`/wamir/treasury/reports/${reportType}?${qs.toString()}`);
-        }}
-        onExportExcel={() => {
-          const qs = new URLSearchParams({ format: 'xlsx' });
-          if (reportType === 'daily') qs.set('date', reportDate);
-          else if (reportType === 'monthly') qs.set('month', reportMonth);
-          else qs.set('year', reportYear);
-          void downloadAuthenticatedFile(
-            `/wamir/treasury/reports/${reportType}?${qs.toString()}`,
-            `wamir-${reportType}.xlsx`,
-          );
-        }}
+        onExportPdf={() => handleExportReport('pdf')}
+        onExportExcel={() => handleExportReport('xlsx')}
       />
 
       <Modal
@@ -384,13 +381,22 @@ export function WamirTreasuryPage(): JSX.Element {
             onChange={(e) => setTxAmount(e.target.value)}
             required
           />
-          <Input
-            label="Método de Pagamento"
-            placeholder="Ex.: Numerário, M-Pesa, Transferência"
-            value={txMethod}
-            onChange={(e) => setTxMethod(e.target.value)}
-            required
-          />
+          <div>
+            <label className="block text-sm font-medium text-slate-700 mb-1">
+              Método de Pagamento
+            </label>
+            <select
+              value={txMethod}
+              onChange={(e) => setTxMethod(e.target.value)}
+              className="w-full h-10 px-3 rounded-md border border-slate-300 bg-white text-sm"
+            >
+              {WAMIR_PAYMENT_METHODS.map((m) => (
+                <option key={m} value={m}>
+                  {m}
+                </option>
+              ))}
+            </select>
+          </div>
           <Input
             label="Descrição"
             placeholder="Ex.: Compra de material escolar"

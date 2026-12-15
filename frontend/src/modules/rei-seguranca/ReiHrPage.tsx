@@ -8,7 +8,7 @@ import { DataTable, type ColumnDef } from '../../components/ui/DataTable';
 import { FileUploadPreview } from '../../components/ui/FileUploadPreview';
 import { Input } from '../../components/ui/Input';
 import { Modal } from '../../components/ui/Modal';
-import { ApiError, apiFetch, downloadAuthenticatedFile } from '../../lib/api';
+import { ApiError, apiFetch, downloadAuthenticatedFile, uploadStorageFile } from '../../lib/api';
 import { formatBI, formatCurrencyMT, formatDateMZ } from '../../utils/formatters';
 import type {
   ReiBranchItem,
@@ -128,23 +128,11 @@ export function ReiHrPage(): JSX.Element {
       let contractDocUrl: string | undefined;
 
       if (photoFile) {
-        const fd = new FormData();
-        fd.append('file', photoFile);
-        const uploaded = await apiFetch<{ url: string }>('/storage/upload?folder=rh-fotos', {
-          method: 'POST',
-          body: fd,
-        });
-        photoUrl = uploaded.url;
+        photoUrl = await uploadStorageFile(photoFile, 'rh-fotos');
       }
 
       if (contractDocFile) {
-        const fd = new FormData();
-        fd.append('file', contractDocFile);
-        const uploaded = await apiFetch<{ url: string }>('/storage/upload?folder=rh-contratos', {
-          method: 'POST',
-          body: fd,
-        });
-        contractDocUrl = uploaded.url;
+        contractDocUrl = await uploadStorageFile(contractDocFile, 'rh-contratos');
       }
 
       return apiFetch('/rei/hr/employees', {
@@ -267,14 +255,9 @@ export function ReiHrPage(): JSX.Element {
   return (
     <div className="space-y-4">
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-        <div>
-          <h2 className="text-base font-semibold text-slate-900">
-            Recursos Humanos &amp; Efectivos
-          </h2>
-          <p className="text-xs text-slate-500">
-            Código único automático (RS-XXXX) e controlo de validade de BI.
-          </p>
-        </div>
+        <p className="text-xs sm:text-sm text-slate-500">
+          Código único automático (RS-XXXX) e controlo de validade de BI.
+        </p>
         <div className="flex flex-wrap gap-2">
           <Button
             variant="secondary"

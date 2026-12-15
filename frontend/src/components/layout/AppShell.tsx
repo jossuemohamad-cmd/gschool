@@ -2,12 +2,10 @@ import { useState } from 'react';
 import type { ReactNode } from 'react';
 import {
   Bell,
-  GraduationCap,
   LogOut,
   Menu,
   PanelLeftClose,
   PanelLeftOpen,
-  Shield,
   ShieldCheck,
   X,
 } from 'lucide-react';
@@ -117,23 +115,6 @@ export function AppShell({
             >
               <PanelLeftOpen className="w-4 h-4" strokeWidth={1.75} />
             </button>
-          ) : null}
-
-          {!isCollapsed ? (
-            <div
-              className={`mt-3 flex items-center gap-2 px-3 py-2 rounded-md border text-xs font-medium ${
-                isWamir
-                  ? 'bg-[#1A2942]/5 border-[#B59449]/40 text-[#1A2942]'
-                  : 'bg-[#1580C7]/5 border-[#1580C7]/30 text-[#0B5E7D]'
-              }`}
-            >
-              {isWamir ? (
-                <GraduationCap className="w-4 h-4 text-[#B59449] shrink-0" strokeWidth={1.75} />
-              ) : (
-                <Shield className="w-4 h-4 text-[#1580C7] shrink-0" strokeWidth={1.75} />
-              )}
-              <span className="truncate">{user.activeOrganization.name}</span>
-            </div>
           ) : null}
         </div>
 

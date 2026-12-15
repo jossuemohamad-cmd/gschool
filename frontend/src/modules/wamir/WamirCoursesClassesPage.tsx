@@ -47,24 +47,21 @@ export function WamirCoursesClassesPage(): JSX.Element {
   });
 
   const saveCourseMutation = useMutation({
-    mutationFn: () =>
-      editingCourse
-        ? apiFetch(`/wamir/courses/${editingCourse.id}`, {
-            method: 'PATCH',
-            body: JSON.stringify({
-              name: courseName,
-              monthlyTuitionFee: courseFee,
-              durationMonths: courseDuration ? Number.parseInt(courseDuration, 10) : null,
-            }),
-          })
-        : apiFetch('/wamir/courses', {
-            method: 'POST',
-            body: JSON.stringify({
-              name: courseName,
-              monthlyTuitionFee: courseFee,
-              durationMonths: courseDuration ? Number.parseInt(courseDuration, 10) : undefined,
-            }),
-          }),
+    mutationFn: () => {
+      const payload = {
+        name: courseName,
+        monthlyTuitionFee: courseFee,
+        durationMonths: courseDuration
+          ? Number.parseInt(courseDuration, 10)
+          : editingCourse
+            ? null
+            : undefined,
+      };
+      return apiFetch(editingCourse ? `/wamir/courses/${editingCourse.id}` : '/wamir/courses', {
+        method: editingCourse ? 'PATCH' : 'POST',
+        body: JSON.stringify(payload),
+      });
+    },
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ['wamir'] });
       setCourseModalOpen(false);
@@ -79,28 +76,19 @@ export function WamirCoursesClassesPage(): JSX.Element {
   });
 
   const saveClassMutation = useMutation({
-    mutationFn: () =>
-      editingClass
-        ? apiFetch(`/wamir/classes/${editingClass.id}`, {
-            method: 'PATCH',
-            body: JSON.stringify({
-              courseId: selectedCourseId,
-              name: className,
-              shift: classShift || null,
-              academicYear: Number.parseInt(academicYear, 10),
-              monthlyTuitionFee: monthlyFee || undefined,
-            }),
-          })
-        : apiFetch('/wamir/classes', {
-            method: 'POST',
-            body: JSON.stringify({
-              courseId: selectedCourseId,
-              name: className,
-              shift: classShift || undefined,
-              academicYear: Number.parseInt(academicYear, 10),
-              monthlyTuitionFee: monthlyFee || undefined,
-            }),
-          }),
+    mutationFn: () => {
+      const payload = {
+        courseId: selectedCourseId,
+        name: className,
+        shift: classShift || (editingClass ? null : undefined),
+        academicYear: Number.parseInt(academicYear, 10),
+        monthlyTuitionFee: monthlyFee || undefined,
+      };
+      return apiFetch(editingClass ? `/wamir/classes/${editingClass.id}` : '/wamir/classes', {
+        method: editingClass ? 'PATCH' : 'POST',
+        body: JSON.stringify(payload),
+      });
+    },
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ['wamir'] });
       setClassModalOpen(false);
@@ -229,12 +217,9 @@ export function WamirCoursesClassesPage(): JSX.Element {
   return (
     <div className="space-y-4">
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-        <div>
-          <h2 className="text-base font-semibold text-slate-900">Cursos &amp; Turmas</h2>
-          <p className="text-xs text-slate-500">
-            {courses.length} curso(s) e {classes.length} turma(s) configurada(s).
-          </p>
-        </div>
+        <p className="text-xs sm:text-sm text-slate-500">
+          Gestão da oferta formativa, mensalidades base e turmas por turno e ano lectivo.
+        </p>
         <div className="flex flex-wrap gap-2">
           <Button
             variant="secondary"

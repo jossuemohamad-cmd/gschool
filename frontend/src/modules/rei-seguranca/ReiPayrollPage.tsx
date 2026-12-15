@@ -136,14 +136,9 @@ export function ReiPayrollPage(): JSX.Element {
   return (
     <div className="space-y-4">
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-        <div>
-          <h2 className="text-base font-semibold text-slate-900">
-            Processamento Salarial
-          </h2>
-          <p className="text-xs text-slate-500">
-            Cálculo automático integrado com presenças e faltas operacionais.
-          </p>
-        </div>
+        <p className="text-xs sm:text-sm text-slate-500">
+          Cálculo automático integrado com presenças e faltas operacionais.
+        </p>
         <Button onClick={() => setConfirmProcessOpen(true)} disabled={processMutation.isPending}>
           Processar Salários ({refMonth})
         </Button>
@@ -218,45 +213,6 @@ export function ReiPayrollPage(): JSX.Element {
         confirmLabel="Processar Folha"
         loading={processMutation.isPending}
       />
-
-      <Modal
-        open={Boolean(adjustItem)}
-        onClose={() => setAdjustItem(null)}
-        title={`Ajustar Vencimento — ${adjustItem?.employee.fullName ?? ''}`}
-      >
-        <form
-          onSubmit={(e: FormEvent<HTMLFormElement>) => {
-            e.preventDefault();
-            adjustMutation.mutate();
-          }}
-          className="space-y-4"
-        >
-          <Input
-            label="Bónus / Horas Extras (MT)"
-            type="number"
-            step="0.01"
-            value={adjustBonuses}
-            onChange={(e) => setAdjustBonuses(e.target.value)}
-            required
-          />
-          <Input
-            label="Descontos (MT)"
-            type="number"
-            step="0.01"
-            value={adjustDeductions}
-            onChange={(e) => setAdjustDeductions(e.target.value)}
-            required
-          />
-          <div className="flex justify-end gap-2">
-            <Button variant="secondary" onClick={() => setAdjustItem(null)}>
-              Cancelar
-            </Button>
-            <Button type="submit" disabled={adjustMutation.isPending}>
-              Guardar Ajustes
-            </Button>
-          </div>
-        </form>
-      </Modal>
 
       <ConfirmModal
         open={Boolean(confirmPayItem)}

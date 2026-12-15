@@ -142,20 +142,56 @@ export function ReiAssetsPage(): JSX.Element {
     },
   ];
 
+  const assignmentFields = (
+    <>
+      <div>
+        <label className="block text-sm font-medium text-slate-700 mb-1">
+          Atribuir a Funcionário (Opcional)
+        </label>
+        <select
+          value={editEmployeeId}
+          onChange={(e) => setEditEmployeeId(e.target.value)}
+          className="w-full h-10 px-3 rounded-md border border-slate-300 bg-white text-sm"
+        >
+          <option value="">Nenhum</option>
+          {employees.map((emp) => (
+            <option key={emp.id} value={emp.id}>
+              {emp.employeeCode} — {emp.fullName}
+            </option>
+          ))}
+        </select>
+      </div>
+      <div>
+        <label className="block text-sm font-medium text-slate-700 mb-1">
+          Atribuir a Posto (Opcional)
+        </label>
+        <select
+          value={editPostId}
+          onChange={(e) => setEditPostId(e.target.value)}
+          className="w-full h-10 px-3 rounded-md border border-slate-300 bg-white text-sm"
+        >
+          <option value="">Nenhum</option>
+          {posts.map((p) => (
+            <option key={p.id} value={p.id}>
+              {p.name}
+            </option>
+          ))}
+        </select>
+      </div>
+    </>
+  );
+
   return (
     <div className="space-y-4">
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-        <div>
-          <h2 className="text-base font-semibold text-slate-900">
-            Gestão de Património
-          </h2>
-          <p className="text-xs text-slate-500">
-            Controlo de viaturas, uniformes e equipamentos por delegação/posto.
-          </p>
-        </div>
+        <p className="text-xs sm:text-sm text-slate-500">
+          Controlo de viaturas, uniformes e equipamentos por delegação/posto.
+        </p>
         <Button
           onClick={() => {
             setBranchId(branches[0]?.id ?? '');
+            setEditEmployeeId('');
+            setEditPostId('');
             setModalOpen(true);
           }}
         >
@@ -189,40 +225,11 @@ export function ReiAssetsPage(): JSX.Element {
             <select value={branchId} onChange={(e) => setBranchId(e.target.value)} required className="w-full h-10 px-3 rounded-md border border-slate-300 bg-white text-sm">
               <option value="">Seleccionar...</option>
               {branches.map((b) => (
-                <option key={b.id} value={b.id}>{b.name} ({b.province})</option>
+                <option key={b.id} value={b.id}>{b.province} — {b.name}</option>
               ))}
             </select>
           </div>
-          <div>
-            <label className="block text-sm font-medium text-slate-700 mb-1">Atribuir a Funcionário (Opcional)</label>
-            <select
-              value={editEmployeeId}
-              onChange={(e) => setEditEmployeeId(e.target.value)}
-              className="w-full h-10 px-3 rounded-md border border-slate-300 bg-white text-sm"
-            >
-              <option value="">Nenhum</option>
-              {employees.map((emp) => (
-                <option key={emp.id} value={emp.id}>
-                  {emp.employeeCode} — {emp.fullName}
-                </option>
-              ))}
-            </select>
-          </div>
-          <div>
-            <label className="block text-sm font-medium text-slate-700 mb-1">Atribuir a Posto (Opcional)</label>
-            <select
-              value={editPostId}
-              onChange={(e) => setEditPostId(e.target.value)}
-              className="w-full h-10 px-3 rounded-md border border-slate-300 bg-white text-sm"
-            >
-              <option value="">Nenhum</option>
-              {posts.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.name}
-                </option>
-              ))}
-            </select>
-          </div>
+          {assignmentFields}
           <div className="flex justify-end gap-2">
             <Button variant="secondary" onClick={() => setModalOpen(false)}>Cancelar</Button>
             <Button type="submit" disabled={createMutation.isPending}>Guardar</Button>
@@ -255,36 +262,7 @@ export function ReiAssetsPage(): JSX.Element {
               <option value="MANUTENCAO">Em Manutenção</option>
             </select>
           </div>
-          <div>
-            <label className="block text-sm font-medium text-slate-700 mb-1">Atribuir a Funcionário (Opcional)</label>
-            <select
-              value={editEmployeeId}
-              onChange={(e) => setEditEmployeeId(e.target.value)}
-              className="w-full h-10 px-3 rounded-md border border-slate-300 bg-white text-sm"
-            >
-              <option value="">Nenhum</option>
-              {employees.map((emp) => (
-                <option key={emp.id} value={emp.id}>
-                  {emp.employeeCode} — {emp.fullName}
-                </option>
-              ))}
-            </select>
-          </div>
-          <div>
-            <label className="block text-sm font-medium text-slate-700 mb-1">Atribuir a Posto (Opcional)</label>
-            <select
-              value={editPostId}
-              onChange={(e) => setEditPostId(e.target.value)}
-              className="w-full h-10 px-3 rounded-md border border-slate-300 bg-white text-sm"
-            >
-              <option value="">Nenhum</option>
-              {posts.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.name}
-                </option>
-              ))}
-            </select>
-          </div>
+          {assignmentFields}
           <div className="flex justify-end gap-2">
             <Button variant="secondary" onClick={() => setEditingAsset(null)}>Cancelar</Button>
             <Button type="submit" disabled={updateMutation.isPending}>Actualizar</Button>

@@ -52,3 +52,39 @@ export function formatBI(value: string | null | undefined): string {
   }
   return value.trim().toUpperCase();
 }
+
+const MONTH_SHORT_PT = [
+  'Jan',
+  'Fev',
+  'Mar',
+  'Abr',
+  'Mai',
+  'Jun',
+  'Jul',
+  'Ago',
+  'Set',
+  'Out',
+  'Nov',
+  'Dez',
+];
+
+/**
+ * Formata mês "AAAA-MM" para rótulo curto PT: "Dez 26"
+ */
+export function formatMonthLabel(ym: string): string {
+  const parts = ym.split('-');
+  if (parts.length !== 2) return ym;
+  const m = Number.parseInt(parts[1], 10);
+  if (Number.isNaN(m) || m < 1 || m > 12) return ym;
+  return `${MONTH_SHORT_PT[m - 1]} ${parts[0].slice(2)}`;
+}
+
+/**
+ * Extrai iniciais (2 letras) de um nome para avatares
+ */
+export function getInitials(name: string, fallback = 'GH'): string {
+  const words = name.trim().split(/\s+/).filter(Boolean);
+  if (words.length === 0) return fallback;
+  if (words.length === 1) return words[0].slice(0, 2).toUpperCase();
+  return `${words[0][0]}${words[words.length - 1][0]}`.toUpperCase();
+}

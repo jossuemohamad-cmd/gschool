@@ -154,14 +154,9 @@ export function ReiFinancePage(): JSX.Element {
   return (
     <div className="space-y-4">
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-        <div>
-          <h2 className="text-base font-semibold text-slate-900">
-            Financeiro, Facturação &amp; IVA
-          </h2>
-          <p className="text-xs text-slate-500">
-            Controlo de receitas, despesas operacionais, IVA e dívidas de clientes.
-          </p>
-        </div>
+        <p className="text-xs sm:text-sm text-slate-500">
+          Controlo de receitas, despesas operacionais, IVA e dívidas de clientes.
+        </p>
         <Button onClick={() => setModalOpen(true)}>
           <Plus className="w-4 h-4" strokeWidth={1.75} />
           <span>Novo Lançamento</span>

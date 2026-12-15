@@ -22,7 +22,12 @@ import {
   type DonutSegment,
 } from '../../components/dashboard/DashboardWidgets';
 import { apiFetch, downloadAuthenticatedFile } from '../../lib/api';
-import { formatCurrencyMT, formatDateMZ } from '../../utils/formatters';
+import {
+  formatCurrencyMT,
+  formatDateMZ,
+  formatMonthLabel,
+  getInitials,
+} from '../../utils/formatters';
 import type {
   WamirCashRegisterItem,
   WamirClassItem,
@@ -34,36 +39,6 @@ import type {
 
 interface WamirDashboardPageProps {
   onNavigate?: (navId: string) => void;
-}
-
-const MONTH_SHORT_PT = [
-  'Jan',
-  'Fev',
-  'Mar',
-  'Abr',
-  'Mai',
-  'Jun',
-  'Jul',
-  'Ago',
-  'Set',
-  'Out',
-  'Nov',
-  'Dez',
-];
-
-function formatMonthLabel(ym: string): string {
-  const parts = ym.split('-');
-  if (parts.length !== 2) return ym;
-  const m = Number.parseInt(parts[1], 10);
-  if (Number.isNaN(m) || m < 1 || m > 12) return ym;
-  return `${MONTH_SHORT_PT[m - 1]} ${parts[0].slice(2)}`;
-}
-
-function getInitials(name: string): string {
-  const words = name.trim().split(/\s+/).filter(Boolean);
-  if (words.length === 0) return 'WS';
-  if (words.length === 1) return words[0].slice(0, 2).toUpperCase();
-  return `${words[0][0]}${words[words.length - 1][0]}`.toUpperCase();
 }
 
 export function WamirDashboardPage({ onNavigate }: WamirDashboardPageProps): JSX.Element {
@@ -230,14 +205,9 @@ export function WamirDashboardPage({ onNavigate }: WamirDashboardPageProps): JSX
     <div className="space-y-6">
       {/* Cabeçalho estilo Executivo */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div>
-          <h2 className="text-xl font-bold text-[#1A2942] tracking-tight">
-            Dashboard Wamir International School
-          </h2>
-          <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
-            Acompanhe receitas, propinas, cursos e movimentos de tesouraria em tempo real.
-          </p>
-        </div>
+        <p className="text-xs sm:text-sm text-slate-500">
+          Acompanhe receitas, propinas, cursos e movimentos de tesouraria em tempo real.
+        </p>
 
         <button
           type="button"
@@ -246,7 +216,7 @@ export function WamirDashboardPage({ onNavigate }: WamirDashboardPageProps): JSX
           className="inline-flex items-center justify-center gap-2 h-10 px-5 rounded-full bg-[#1A2942] hover:bg-[#233759] text-white text-xs font-semibold shadow-sm transition-colors disabled:opacity-60 self-start sm:self-auto"
         >
           <Download className="w-4 h-4 text-[#B59449]" strokeWidth={2} />
-          {exporting ? 'A gerar PDF...' : 'Exportar Relatório PDF'}
+          {exporting ? 'A gerar PDF...' : 'Relatório Mensal PDF'}
         </button>
       </div>
 

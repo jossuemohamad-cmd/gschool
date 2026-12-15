@@ -8,7 +8,7 @@ import { DataTable, type ColumnDef } from '../../components/ui/DataTable';
 import { FileUploadPreview } from '../../components/ui/FileUploadPreview';
 import { Input } from '../../components/ui/Input';
 import { Modal } from '../../components/ui/Modal';
-import { apiFetch, downloadAuthenticatedFile } from '../../lib/api';
+import { apiFetch, downloadAuthenticatedFile, uploadStorageFile } from '../../lib/api';
 import { formatDateMZ } from '../../utils/formatters';
 import type { ReiEmployeeItem, ReiSecurityPostItem } from './rei.types';
 
@@ -77,13 +77,7 @@ export function ReiSupervisionPage(): JSX.Element {
     mutationFn: async () => {
       const photosUrls: string[] = [];
       if (photoFile) {
-        const fd = new FormData();
-        fd.append('file', photoFile);
-        const uploaded = await apiFetch<{ url: string }>('/storage/upload?folder=supervisao', {
-          method: 'POST',
-          body: fd,
-        });
-        photosUrls.push(uploaded.url);
+        photosUrls.push(await uploadStorageFile(photoFile, 'supervisao'));
       }
 
       return apiFetch('/rei/supervision', {
@@ -181,14 +175,9 @@ export function ReiSupervisionPage(): JSX.Element {
   return (
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-        <div>
-          <h2 className="text-base font-semibold text-slate-900">
-            Supervisão &amp; Ocorrências em Campo
-          </h2>
-          <p className="text-xs text-slate-500">
-            Optimizado para registo rápido via telemóvel ou tablet pelos supervisores.
-          </p>
-        </div>
+        <p className="text-xs sm:text-sm text-slate-500">
+          Optimizado para registo rápido via telemóvel ou tablet pelos supervisores.
+        </p>
         <div className="flex flex-wrap gap-2">
           <Button
             variant="secondary"

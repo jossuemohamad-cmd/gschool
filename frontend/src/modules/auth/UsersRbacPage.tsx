@@ -147,14 +147,9 @@ export function UsersRbacPage(): JSX.Element {
   return (
     <div className="space-y-4">
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-        <div>
-          <h2 className="text-base font-semibold text-slate-900">
-            Utilizadores &amp; Perfis ({user?.activeOrganization.name})
-          </h2>
-          <p className="text-xs text-slate-500">
-            Utilizadores criados aqui ficam isolados exclusivamente nesta instituição.
-          </p>
-        </div>
+        <p className="text-xs sm:text-sm text-slate-500">
+          Utilizadores criados aqui ficam isolados exclusivamente nesta instituição.
+        </p>
         <Button
           onClick={() => {
             setRoleCode(roleOptions[0].code);
@@ -172,7 +167,7 @@ export function UsersRbacPage(): JSX.Element {
       <Modal
         open={modalOpen}
         onClose={() => setModalOpen(false)}
-        title={`Criar Utilizador — ${user?.activeOrganization.name}`}
+        title="Criar Novo Utilizador"
       >
         <form
           onSubmit={(e: FormEvent<HTMLFormElement>) => {
