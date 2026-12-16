@@ -127,6 +127,31 @@ async function createWindow() {
     return { action: 'allow' };
   });
 
+  mainWindow.webContents.on('did-fail-load', () => {
+    const fallbackHtml = `<!doctype html>
+<html lang="pt-MZ">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Plataforma Holding</title>
+    <style>
+      body { margin:0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; background:#F8FAFC; color:#0F172A; display:flex; align-items:center; justify-content:center; min-height:100vh; }
+      .card { background:#fff; border:1px solid #E2E8F0; border-radius:16px; padding:32px; max-width:420px; text-align:center; box-shadow:0 4px 18px rgba(15,23,42,0.06); }
+      h1 { font-size:20px; margin:0 0 8px; }
+      p { font-size:14px; color:#475569; line-height:1.5; margin:0 0 20px; }
+      button { background:#082147; color:#fff; border:none; border-radius:10px; padding:10px 20px; font-size:14px; font-weight:600; cursor:pointer; }
+    </style>
+  </head>
+  <body>
+    <div class="card">
+      <h1>Não foi possível carregar a aplicação</h1>
+      <p>Verifique o estado do computador ou tente recarregar a aplicação novamente.</p>
+      <button onclick="location.href='http://127.0.0.1:${port}/'">Tentar Novamente</button>
+    </div>
+  </body>
+</html>`;
+    void mainWindow.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(fallbackHtml)}`);
+  });
+
   await mainWindow.loadURL(`http://127.0.0.1:${port}/`);
 }
 

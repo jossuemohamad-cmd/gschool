@@ -20,10 +20,17 @@ import {
 import { AppShell } from './components/layout/AppShell';
 import type { NavItem } from './components/layout/AppShell';
 import { ErrorBoundary } from './components/ErrorBoundary';
+import { SystemErrorScreen } from './components/SystemErrorScreen';
 import { Badge } from './components/ui/Badge';
 import { Button } from './components/ui/Button';
 import { Modal } from './components/ui/Modal';
 import { apiFetch } from './lib/api';
+import {
+  clearFatalError,
+  installGlobalErrorHandlers,
+  subscribeFatalError,
+  type AppErrorPayload,
+} from './lib/errorBus';
 import { initOfflineSyncListeners } from './lib/offlineSync';
 import { getUserPermissions } from './lib/rbac';
 import { AuthProvider, useAuth } from './modules/auth/AuthContext';
@@ -58,11 +65,22 @@ function AuthenticatedWorkspace(): JSX.Element {
   const [holdingConsoleMode, setHoldingConsoleMode] = useState<boolean>(true);
   const [alertsOpen, setAlertsOpen] = useState(false);
   const [twoFactorOpen, setTwoFactorOpen] = useState(false);
+  const [fatalError, setFatalError] = useState<AppErrorPayload | null>(null);
+  const [isUnknownRoute, setIsUnknownRoute] = useState<boolean>(() => {
+    const p = window.location.pathname;
+    return p !== '/' && p !== '/index.html';
+  });
 
   useEffect(() => {
-    return initOfflineSyncListeners(() => {
+    installGlobalErrorHandlers();
+    const unsubErrors = subscribeFatalError(setFatalError);
+    const unsubOffline = initOfflineSyncListeners(() => {
       void queryClient.invalidateQueries();
     });
+    return () => {
+      unsubErrors();
+      unsubOffline();
+    };
   }, [queryClient]);
 
   const { data: alerts = [] } = useQuery({
@@ -81,6 +99,33 @@ function AuthenticatedWorkspace(): JSX.Element {
     mutationFn: () => apiFetch<AlertItem[]>('/alerts/check', { method: 'POST' }),
     onSuccess: () => void queryClient.invalidateQueries({ queryKey: ['alerts'] }),
   });
+
+  if (isUnknownRoute) {
+    return (
+      <SystemErrorScreen
+        kind="NOT_FOUND"
+        onGoHome={() => {
+          window.history.replaceState({}, '', '/');
+          setIsUnknownRoute(false);
+        }}
+      />
+    );
+  }
+
+  if (fatalError) {
+    return (
+      <SystemErrorScreen
+        kind={fatalError.kind}
+        title={fatalError.title}
+        message={fatalError.message}
+        onRetry={() => clearFatalError()}
+        onGoHome={() => {
+          clearFatalError();
+          setActiveNavId('dashboard');
+        }}
+      />
+    );
+  }
 
   if (loading) {
     return (

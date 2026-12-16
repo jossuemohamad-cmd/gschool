@@ -1,6 +1,7 @@
 import { Component } from 'react';
 import type { ErrorInfo, ReactNode } from 'react';
 import { apiFetch } from '../lib/api';
+import { SystemErrorScreen } from './SystemErrorScreen';
 
 interface Props {
   children: ReactNode;
@@ -35,23 +36,10 @@ export class ErrorBoundary extends Component<Props, State> {
   render(): ReactNode {
     if (this.state.hasError) {
       return (
-        <div className="min-h-screen bg-slate-50 flex items-center justify-center p-6">
-          <div className="max-w-md w-full bg-white border border-slate-200 rounded-2xl p-6 text-center shadow-sm space-y-4">
-            <h1 className="text-lg font-bold text-slate-900">
-              Ocorreu um problema inesperado
-            </h1>
-            <p className="text-sm text-slate-600">
-              O incidente foi registado automaticamente para análise da Administração Holding.
-            </p>
-            <button
-              type="button"
-              onClick={() => window.location.reload()}
-              className="h-10 px-5 rounded-xl bg-[#082147] hover:bg-[#051630] text-white text-sm font-semibold transition-colors"
-            >
-              Recarregar Página
-            </button>
-          </div>
-        </div>
+        <SystemErrorScreen
+          kind="UNEXPECTED"
+          onRetry={() => this.setState({ hasError: false })}
+        />
       );
     }
 
