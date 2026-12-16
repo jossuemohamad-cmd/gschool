@@ -1,7 +1,13 @@
 import { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { apiFetch, setApiOrganizationHeader } from '../../lib/api';
+import { ApiError, apiFetch, setApiOrganizationHeader } from '../../lib/api';
+import {
+  markNetworkOffline,
+  prefetchOfflineData,
+  saveOfflineCredential,
+  verifyOfflineCredential,
+} from '../../lib/offlineSync';
 import type { OrganizationCode, UserSession } from '../../types/common';
 
 interface LoginResponse {
@@ -60,6 +66,7 @@ export function AuthProvider({ children }: { children: ReactNode }): JSX.Element
       setApiOrganizationHeader(session ? session.activeOrganization.code : null);
       if (session) {
         saveOfflineSession(session);
+        void prefetchOfflineData(session.activeOrganization.code, session.isHoldingAdmin);
       } else {
         queryClient.clear();
       }
@@ -106,16 +113,48 @@ export function AuthProvider({ children }: { children: ReactNode }): JSX.Element
       password: string,
       organizationCode: OrganizationCode,
     ): Promise<LoginResponse> => {
-      const result = await apiFetch<LoginResponse>('/auth/login', {
-        method: 'POST',
-        body: JSON.stringify({ email, password, organizationCode }),
-      });
+      const attemptOffline = async (): Promise<LoginResponse> => {
+        markNetworkOffline();
+        const check = await verifyOfflineCredential(email, password, organizationCode);
+        if (check.status === 'OK') {
+          queryClient.clear();
+          applySession(check.session);
+          return { requiresTwoFactor: false, session: check.session };
+        }
+        if (check.status === 'INVALID') {
+          throw new ApiError('Palavra-passe incorrecta (verificação offline).', 401);
+        }
+        throw new ApiError(
+          'Sem ligação à internet. Faça o primeiro login com internet neste dispositivo para activar o acesso offline.',
+          503,
+        );
+      };
 
-      if (!result.requiresTwoFactor && result.session) {
-        queryClient.clear();
-        applySession(result.session);
+      if (typeof navigator !== 'undefined' && !navigator.onLine) {
+        return attemptOffline();
       }
-      return result;
+
+      try {
+        const result = await apiFetch<LoginResponse>('/auth/login', {
+          method: 'POST',
+          body: JSON.stringify({ email, password, organizationCode }),
+        });
+
+        if (!result.requiresTwoFactor && result.session) {
+          queryClient.clear();
+          await saveOfflineCredential(email, password, organizationCode, result.session);
+          applySession(result.session);
+        }
+        return result;
+      } catch (err) {
+        if (
+          err instanceof TypeError ||
+          (err instanceof ApiError && (err.status === 502 || err.status === 503 || err.status === 504))
+        ) {
+          return attemptOffline();
+        }
+        throw err;
+      }
     },
     [applySession, queryClient],
   );

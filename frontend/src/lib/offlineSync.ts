@@ -1,7 +1,10 @@
-const DB_NAME = 'plataforma_holding_offline_v1';
+import type { OrganizationCode, UserSession } from '../types/common';
+
+const DB_NAME = 'plataforma_holding_offline_v2';
 const DB_VERSION = 1;
 const CACHE_STORE = 'api_cache';
 const QUEUE_STORE = 'offline_queue';
+const CREDS_STORE = 'offline_credentials';
 
 export interface OfflineQueueItem {
   id: string;
@@ -27,6 +30,15 @@ interface CacheRecord {
   updatedAt: number;
 }
 
+interface OfflineCredentialRecord {
+  credKey: string;
+  email: string;
+  salt: string;
+  hash: string;
+  session: UserSession;
+  updatedAt: number;
+}
+
 let dbPromise: Promise<IDBDatabase> | null = null;
 
 function openOfflineDb(): Promise<IDBDatabase> {
@@ -44,12 +56,109 @@ function openOfflineDb(): Promise<IDBDatabase> {
         if (!db.objectStoreNames.contains(QUEUE_STORE)) {
           db.createObjectStore(QUEUE_STORE, { keyPath: 'id' });
         }
+        if (!db.objectStoreNames.contains(CREDS_STORE)) {
+          db.createObjectStore(CREDS_STORE, { keyPath: 'credKey' });
+        }
       };
       request.onsuccess = () => resolve(request.result);
       request.onerror = () => reject(request.error ?? new Error('Erro ao abrir IndexedDB.'));
     });
   }
   return dbPromise;
+}
+
+async function sha256Hex(text: string): Promise<string> {
+  if (typeof crypto !== 'undefined' && crypto.subtle) {
+    const data = new TextEncoder().encode(text);
+    const digest = await crypto.subtle.digest('SHA-256', data);
+    return Array.from(new Uint8Array(digest))
+      .map((b) => b.toString(16).padStart(2, '0'))
+      .join('');
+  }
+  // Fallback determinístico apenas se WebCrypto não existir
+  let h = 2166136261;
+  for (let i = 0; i < text.length; i++) {
+    h ^= text.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return (h >>> 0).toString(16);
+}
+
+export async function saveOfflineCredential(
+  email: string,
+  password: string,
+  organizationCode: OrganizationCode,
+  session: UserSession,
+): Promise<void> {
+  try {
+    const normEmail = email.toLowerCase().trim();
+    const salt =
+      typeof crypto !== 'undefined' && crypto.randomUUID
+        ? crypto.randomUUID()
+        : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+    const hash = await sha256Hex(`${salt}:${normEmail}:${password}`);
+    const credKey = `${organizationCode}:${normEmail}`;
+
+    const db = await openOfflineDb();
+    await new Promise<void>((resolve) => {
+      const tx = db.transaction(CREDS_STORE, 'readwrite');
+      const record: OfflineCredentialRecord = {
+        credKey,
+        email: normEmail,
+        salt,
+        hash,
+        session,
+        updatedAt: Date.now(),
+      };
+      tx.objectStore(CREDS_STORE).put(record);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => resolve();
+    });
+  } catch {
+    // ignore storage failures
+  }
+}
+
+export async function verifyOfflineCredential(
+  email: string,
+  password: string,
+  organizationCode: OrganizationCode,
+): Promise<{ status: 'OK'; session: UserSession } | { status: 'INVALID' } | { status: 'NO_CACHE' }> {
+  try {
+    const normEmail = email.toLowerCase().trim();
+    const db = await openOfflineDb();
+
+    // Tenta credencial exacta para a instituição seleccionada ou do Super Admin
+    const candidates = [
+      `${organizationCode}:${normEmail}`,
+      `WAMIR:${normEmail}`,
+      `REI_SEGURANCA:${normEmail}`,
+    ];
+
+    for (const key of candidates) {
+      const rec = await new Promise<OfflineCredentialRecord | undefined>((resolve) => {
+        const tx = db.transaction(CREDS_STORE, 'readonly');
+        const req = tx.objectStore(CREDS_STORE).get(key);
+        req.onsuccess = () => resolve(req.result as OfflineCredentialRecord | undefined);
+        req.onerror = () => resolve(undefined);
+      });
+
+      if (!rec) continue;
+      if (key !== `${organizationCode}:${normEmail}` && !rec.session.isHoldingAdmin) {
+        continue;
+      }
+
+      const computed = await sha256Hex(`${rec.salt}:${normEmail}:${password}`);
+      if (computed === rec.hash) {
+        return { status: 'OK', session: rec.session };
+      }
+      return { status: 'INVALID' };
+    }
+
+    return { status: 'NO_CACHE' };
+  } catch {
+    return { status: 'NO_CACHE' };
+  }
 }
 
 export async function getCachedResponse<T>(cacheKey: string): Promise<T | null> {
@@ -143,6 +252,21 @@ function emitState(patch: Partial<OfflineSyncState>): void {
   listeners.forEach((fn) => fn(syncState));
 }
 
+export function markNetworkOffline(): void {
+  if (syncState.online) {
+    emitState({ online: false });
+  }
+}
+
+export function markNetworkOnline(): void {
+  if (!syncState.online) {
+    emitState({ online: true });
+    if (syncState.pendingCount > 0) {
+      void syncOfflineQueue();
+    }
+  }
+}
+
 export function getOfflineSyncState(): OfflineSyncState {
   return syncState;
 }
@@ -223,7 +347,6 @@ export async function syncOfflineQueue(): Promise<{ synced: number; failed: numb
           await removeQueuedMutation(item.id);
           synced += 1;
         } else if (response.status >= 400 && response.status < 500 && response.status !== 401) {
-          // Erro de validação/regra no servidor: remove para não bloquear a fila infinitamente e regista aviso
           let errMsg = `Erro ${response.status} em ${item.path}`;
           try {
             const payload = (await response.json()) as { message?: string | string[] };
@@ -236,7 +359,7 @@ export async function syncOfflineQueue(): Promise<{ synced: number; failed: numb
           await removeQueuedMutation(item.id);
           failed += 1;
         } else {
-          // 5xx ou 401: mantém na fila para nova tentativa
+          emitState({ online: false });
           firstError = firstError ?? `Servidor indisponível (${response.status}).`;
           failed += 1;
           break;
@@ -268,6 +391,57 @@ export async function syncOfflineQueue(): Promise<{ synced: number; failed: numb
   return syncInFlight;
 }
 
+export async function prefetchOfflineData(
+  orgCode: OrganizationCode,
+  isHoldingAdmin: boolean,
+): Promise<void> {
+  if (typeof navigator !== 'undefined' && !navigator.onLine) return;
+
+  const paths =
+    orgCode === 'WAMIR'
+      ? [
+          '/alerts',
+          '/wamir/dashboard?period=month',
+          '/wamir/courses',
+          '/wamir/classes',
+          '/wamir/students',
+          '/wamir/tuition',
+          '/wamir/treasury/cash-register/current',
+          '/wamir/treasury/transactions',
+          '/wamir/ops/trainers',
+          '/wamir/ops/inventory',
+        ]
+      : [
+          '/alerts',
+          '/rei/dashboard?period=month',
+          '/rei/branches',
+          '/rei/hr/employees',
+          '/rei/contracts',
+          '/rei/operations/posts',
+          '/rei/finance/invoices',
+          '/rei/tenders',
+          '/rei/assets',
+        ];
+
+  if (isHoldingAdmin) {
+    paths.push('/users/all?organizationCode=WAMIR', '/users/all?organizationCode=REI_SEGURANCA');
+  }
+
+  for (const p of paths) {
+    try {
+      const headers = new Headers();
+      headers.set('X-Organization-ID', orgCode);
+      const res = await fetch(`/api${p}`, { headers, credentials: 'include' });
+      if (res.ok) {
+        const data: unknown = await res.json();
+        await setCachedResponse(`${orgCode}:${p}`, data);
+      }
+    } catch {
+      // ignora silenciosamente se offline
+    }
+  }
+}
+
 export function initOfflineSyncListeners(onSynced?: () => void): () => void {
   onSyncedCallback = onSynced ?? null;
   void refreshOfflineQueueCount().then((count) => {
@@ -288,8 +462,26 @@ export function initOfflineSyncListeners(onSynced?: () => void): () => void {
   window.addEventListener('online', handleOnline);
   window.addEventListener('offline', handleOffline);
 
+  // Verificação periódica real (essencial no Electron / Wi-Fi sem internet)
+  const intervalId = window.setInterval(() => {
+    if (!syncState.online || syncState.pendingCount > 0) {
+      void fetch('/api/health', { cache: 'no-store' })
+        .then((res) => {
+          if (res.ok) {
+            markNetworkOnline();
+          } else if (res.status >= 502) {
+            markNetworkOffline();
+          }
+        })
+        .catch(() => {
+          markNetworkOffline();
+        });
+    }
+  }, 10_000);
+
   return () => {
     window.removeEventListener('online', handleOnline);
     window.removeEventListener('offline', handleOffline);
+    window.clearInterval(intervalId);
   };
 }

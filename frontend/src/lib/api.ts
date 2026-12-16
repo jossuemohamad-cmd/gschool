@@ -2,6 +2,8 @@ import type { OrganizationCode } from '../types/common';
 import {
   enqueueOfflineMutation,
   getCachedResponse,
+  markNetworkOffline,
+  markNetworkOnline,
   setCachedResponse,
 } from './offlineSync';
 
@@ -70,6 +72,7 @@ export async function apiFetch<T>(
   const cacheKey = `${activeOrganizationHeader ?? 'GLOBAL'}:${path}`;
 
   if (typeof navigator !== 'undefined' && !navigator.onLine) {
+    markNetworkOffline();
     if (cacheableGet) {
       const cached = await getCachedResponse<T>(cacheKey);
       if (cached !== null) {
@@ -96,6 +99,7 @@ export async function apiFetch<T>(
       credentials: 'include',
     });
   } catch (networkErr) {
+    markNetworkOffline();
     if (cacheableGet) {
       const cached = await getCachedResponse<T>(cacheKey);
       if (cached !== null) {
@@ -112,6 +116,28 @@ export async function apiFetch<T>(
       return { offlineQueued: true } as T;
     }
     throw networkErr;
+  }
+
+  // Proxy local (Electron/Vite) ou gateway retorna 502/503/504 quando o servidor está inacessível sem internet
+  if (response.status === 502 || response.status === 503 || response.status === 504) {
+    markNetworkOffline();
+    if (cacheableGet) {
+      const cached = await getCachedResponse<T>(cacheKey);
+      if (cached !== null) {
+        return cached;
+      }
+    }
+    if (queueableMutation) {
+      await enqueueOfflineMutation({
+        path,
+        method,
+        bodyText: typeof init.body === 'string' ? init.body : null,
+        orgHeader: activeOrganizationHeader,
+      });
+      return { offlineQueued: true } as T;
+    }
+  } else if (response.ok) {
+    markNetworkOnline();
   }
 
   if (
