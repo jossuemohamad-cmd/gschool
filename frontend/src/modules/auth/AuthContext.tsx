@@ -26,6 +26,29 @@ interface AuthContextValue {
 
 const AuthContext = createContext<AuthContextValue | null>(null);
 
+const OFFLINE_SESSION_KEY = 'plataforma_holding_offline_session';
+
+function saveOfflineSession(session: UserSession | null): void {
+  try {
+    if (session) {
+      window.localStorage.setItem(OFFLINE_SESSION_KEY, JSON.stringify(session));
+    } else {
+      window.localStorage.removeItem(OFFLINE_SESSION_KEY);
+    }
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function readOfflineSession(): UserSession | null {
+  try {
+    const raw = window.localStorage.getItem(OFFLINE_SESSION_KEY);
+    return raw ? (JSON.parse(raw) as UserSession) : null;
+  } catch {
+    return null;
+  }
+}
+
 export function AuthProvider({ children }: { children: ReactNode }): JSX.Element {
   const queryClient = useQueryClient();
   const [user, setUser] = useState<UserSession | null>(null);
@@ -35,7 +58,9 @@ export function AuthProvider({ children }: { children: ReactNode }): JSX.Element
     (session: UserSession | null) => {
       setUser(session);
       setApiOrganizationHeader(session ? session.activeOrganization.code : null);
-      if (!session) {
+      if (session) {
+        saveOfflineSession(session);
+      } else {
         queryClient.clear();
       }
     },
@@ -43,6 +68,15 @@ export function AuthProvider({ children }: { children: ReactNode }): JSX.Element
   );
 
   const refreshSession = useCallback(async () => {
+    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+      const cached = readOfflineSession();
+      if (cached) {
+        applySession(cached);
+        setLoading(false);
+        return;
+      }
+    }
+
     try {
       const session = await apiFetch<UserSession>('/auth/me');
       applySession(session);
@@ -53,7 +87,9 @@ export function AuthProvider({ children }: { children: ReactNode }): JSX.Element
         });
         applySession(refreshed.session);
       } catch {
-        applySession(null);
+        const cached =
+          typeof navigator !== 'undefined' && !navigator.onLine ? readOfflineSession() : null;
+        applySession(cached);
       }
     } finally {
       setLoading(false);
@@ -106,6 +142,7 @@ export function AuthProvider({ children }: { children: ReactNode }): JSX.Element
   );
 
   const logout = useCallback(async (): Promise<void> => {
+    saveOfflineSession(null);
     try {
       await apiFetch<{ ok: boolean }>('/auth/logout', { method: 'POST' });
     } finally {

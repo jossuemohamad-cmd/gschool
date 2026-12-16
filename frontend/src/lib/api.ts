@@ -1,4 +1,9 @@
 import type { OrganizationCode } from '../types/common';
+import {
+  enqueueOfflineMutation,
+  getCachedResponse,
+  setCachedResponse,
+} from './offlineSync';
 
 export class ApiError extends Error {
   readonly status: number;
@@ -48,11 +53,66 @@ export async function apiFetch<T>(
     headers.set('X-Organization-ID', activeOrganizationHeader);
   }
 
-  const response = await fetch(`/api${path}`, {
-    ...init,
-    headers,
-    credentials: 'include',
-  });
+  const method = (init.method ?? 'GET').toUpperCase();
+  const isGet = method === 'GET';
+  const cacheableGet =
+    isGet &&
+    !path.startsWith('/auth/') &&
+    !path.startsWith('/system/health') &&
+    !path.startsWith('/system/backup');
+  const queueableMutation =
+    ['POST', 'PATCH', 'PUT', 'DELETE'].includes(method) &&
+    !(init.body instanceof FormData) &&
+    !path.startsWith('/auth/') &&
+    !path.startsWith('/storage/') &&
+    !path.startsWith('/system/factory-reset');
+
+  const cacheKey = `${activeOrganizationHeader ?? 'GLOBAL'}:${path}`;
+
+  if (typeof navigator !== 'undefined' && !navigator.onLine) {
+    if (cacheableGet) {
+      const cached = await getCachedResponse<T>(cacheKey);
+      if (cached !== null) {
+        return cached;
+      }
+      throw new ApiError('Sem ligação à internet e sem dados em cache para esta tela.', 503);
+    }
+    if (queueableMutation) {
+      await enqueueOfflineMutation({
+        path,
+        method,
+        bodyText: typeof init.body === 'string' ? init.body : null,
+        orgHeader: activeOrganizationHeader,
+      });
+      return { offlineQueued: true } as T;
+    }
+  }
+
+  let response: Response;
+  try {
+    response = await fetch(`/api${path}`, {
+      ...init,
+      headers,
+      credentials: 'include',
+    });
+  } catch (networkErr) {
+    if (cacheableGet) {
+      const cached = await getCachedResponse<T>(cacheKey);
+      if (cached !== null) {
+        return cached;
+      }
+    }
+    if (queueableMutation) {
+      await enqueueOfflineMutation({
+        path,
+        method,
+        bodyText: typeof init.body === 'string' ? init.body : null,
+        orgHeader: activeOrganizationHeader,
+      });
+      return { offlineQueued: true } as T;
+    }
+    throw networkErr;
+  }
 
   if (
     response.status === 401 &&
@@ -86,7 +146,11 @@ export async function apiFetch<T>(
     return undefined as T;
   }
 
-  return (await response.json()) as T;
+  const data = (await response.json()) as T;
+  if (cacheableGet) {
+    void setCachedResponse(cacheKey, data);
+  }
+  return data;
 }
 
 export async function downloadAuthenticatedFile(

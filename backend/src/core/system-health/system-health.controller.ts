@@ -9,8 +9,10 @@ import {
   Patch,
   Post,
   Query,
+  Res,
   UseGuards,
 } from '@nestjs/common';
+import type { Response } from 'express';
 import {
   OrganizationCode,
   ReiContractStatus,
@@ -262,6 +264,191 @@ export class SystemHealthService {
       remainingUsers: await this.prisma.user.count(),
     };
   }
+
+  async exportBackup(organizationCode?: OrganizationCode) {
+    const orgs = await this.prisma.organization.findMany({
+      where: organizationCode ? { code: organizationCode } : undefined,
+      orderBy: { code: 'asc' },
+    });
+
+    const orgIds = orgs.map((o) => o.id);
+    const hasWamir = orgs.some((o) => o.code === OrganizationCode.WAMIR);
+    const hasRei = orgs.some((o) => o.code === OrganizationCode.REI_SEGURANCA);
+
+    const wamirOrg = orgs.find((o) => o.code === OrganizationCode.WAMIR);
+    const reiOrg = orgs.find((o) => o.code === OrganizationCode.REI_SEGURANCA);
+
+    const [
+      users,
+      alerts,
+      auditLogs,
+      wamirCourses,
+      wamirClasses,
+      wamirStudents,
+      wamirTuitions,
+      wamirCashRegisters,
+      wamirTransactions,
+      wamirAttendances,
+      wamirTrainers,
+      wamirInventoryItems,
+      reiBranches,
+      reiEmployees,
+      reiClients,
+      reiContracts,
+      reiSecurityPosts,
+      reiSchedulesAttendance,
+      reiSupervisionVisits,
+      reiInvoicesFinance,
+      reiPayrolls,
+      reiTenders,
+      reiAssets,
+      reiIncidents,
+      reiTrainings,
+      reiCompanyDocuments,
+    ] = await Promise.all([
+      this.prisma.userOrganizationRole.findMany({
+        where: { organizationId: { in: orgIds } },
+        select: {
+          roleCode: true,
+          branchId: true,
+          permissions: true,
+          organization: { select: { code: true, name: true } },
+          user: {
+            select: {
+              id: true,
+              name: true,
+              email: true,
+              isHoldingAdmin: true,
+              twoFactorEnabled: true,
+              active: true,
+              createdAt: true,
+            },
+          },
+        },
+      }),
+      this.prisma.alert.findMany({ where: { organizationId: { in: orgIds } } }),
+      this.prisma.auditLog.findMany({
+        where: { organizationId: { in: orgIds } },
+        orderBy: { createdAt: 'desc' },
+        take: 500,
+      }),
+      hasWamir && wamirOrg
+        ? this.prisma.wamirCourse.findMany({ where: { organizationId: wamirOrg.id } })
+        : Promise.resolve([]),
+      hasWamir && wamirOrg
+        ? this.prisma.wamirClass.findMany({ where: { organizationId: wamirOrg.id } })
+        : Promise.resolve([]),
+      hasWamir && wamirOrg
+        ? this.prisma.wamirStudent.findMany({ where: { organizationId: wamirOrg.id } })
+        : Promise.resolve([]),
+      hasWamir && wamirOrg
+        ? this.prisma.wamirTuition.findMany({ where: { organizationId: wamirOrg.id } })
+        : Promise.resolve([]),
+      hasWamir && wamirOrg
+        ? this.prisma.wamirCashRegister.findMany({ where: { organizationId: wamirOrg.id } })
+        : Promise.resolve([]),
+      hasWamir && wamirOrg
+        ? this.prisma.wamirTransaction.findMany({ where: { organizationId: wamirOrg.id } })
+        : Promise.resolve([]),
+      hasWamir && wamirOrg
+        ? this.prisma.wamirAttendance.findMany({ where: { organizationId: wamirOrg.id } })
+        : Promise.resolve([]),
+      hasWamir && wamirOrg
+        ? this.prisma.wamirTrainer.findMany({ where: { organizationId: wamirOrg.id } })
+        : Promise.resolve([]),
+      hasWamir && wamirOrg
+        ? this.prisma.wamirInventoryItem.findMany({ where: { organizationId: wamirOrg.id } })
+        : Promise.resolve([]),
+      hasRei && reiOrg
+        ? this.prisma.reiBranch.findMany({ where: { organizationId: reiOrg.id } })
+        : Promise.resolve([]),
+      hasRei && reiOrg
+        ? this.prisma.reiEmployee.findMany({ where: { organizationId: reiOrg.id } })
+        : Promise.resolve([]),
+      hasRei && reiOrg
+        ? this.prisma.reiClient.findMany({ where: { organizationId: reiOrg.id } })
+        : Promise.resolve([]),
+      hasRei && reiOrg
+        ? this.prisma.reiContract.findMany({ where: { organizationId: reiOrg.id } })
+        : Promise.resolve([]),
+      hasRei && reiOrg
+        ? this.prisma.reiSecurityPost.findMany({ where: { organizationId: reiOrg.id } })
+        : Promise.resolve([]),
+      hasRei && reiOrg
+        ? this.prisma.reiScheduleAttendance.findMany({ where: { organizationId: reiOrg.id } })
+        : Promise.resolve([]),
+      hasRei && reiOrg
+        ? this.prisma.reiSupervisionVisit.findMany({ where: { organizationId: reiOrg.id } })
+        : Promise.resolve([]),
+      hasRei && reiOrg
+        ? this.prisma.reiInvoiceFinance.findMany({ where: { organizationId: reiOrg.id } })
+        : Promise.resolve([]),
+      hasRei && reiOrg
+        ? this.prisma.reiPayroll.findMany({ where: { organizationId: reiOrg.id } })
+        : Promise.resolve([]),
+      hasRei && reiOrg
+        ? this.prisma.reiTender.findMany({ where: { organizationId: reiOrg.id } })
+        : Promise.resolve([]),
+      hasRei && reiOrg
+        ? this.prisma.reiAsset.findMany({ where: { organizationId: reiOrg.id } })
+        : Promise.resolve([]),
+      hasRei && reiOrg
+        ? this.prisma.reiIncident.findMany({ where: { organizationId: reiOrg.id } })
+        : Promise.resolve([]),
+      hasRei && reiOrg
+        ? this.prisma.reiTraining.findMany({ where: { organizationId: reiOrg.id } })
+        : Promise.resolve([]),
+      hasRei && reiOrg
+        ? this.prisma.reiCompanyDocument.findMany({ where: { organizationId: reiOrg.id } })
+        : Promise.resolve([]),
+    ]);
+
+    return {
+      metadata: {
+        exportedAt: new Date().toISOString(),
+        scope: organizationCode ?? 'HOLDING_COMPLETO',
+        organizations: orgs.map((o) => ({ id: o.id, code: o.code, name: o.name, nuit: o.nuit })),
+      },
+      users,
+      alerts,
+      auditLogs,
+      ...(hasWamir
+        ? {
+            wamir: {
+              courses: wamirCourses,
+              classes: wamirClasses,
+              students: wamirStudents,
+              tuitions: wamirTuitions,
+              cashRegisters: wamirCashRegisters,
+              transactions: wamirTransactions,
+              attendances: wamirAttendances,
+              trainers: wamirTrainers,
+              inventoryItems: wamirInventoryItems,
+            },
+          }
+        : {}),
+      ...(hasRei
+        ? {
+            reiSeguranca: {
+              branches: reiBranches,
+              employees: reiEmployees,
+              clients: reiClients,
+              contracts: reiContracts,
+              securityPosts: reiSecurityPosts,
+              schedulesAttendance: reiSchedulesAttendance,
+              supervisionVisits: reiSupervisionVisits,
+              invoicesFinance: reiInvoicesFinance,
+              payrolls: reiPayrolls,
+              tenders: reiTenders,
+              assets: reiAssets,
+              incidents: reiIncidents,
+              trainings: reiTrainings,
+              companyDocuments: reiCompanyDocuments,
+            },
+          }
+        : {}),
+    };
+  }
 }
 
 @Controller('system')
@@ -310,6 +497,27 @@ export class SystemHealthController {
   @UseGuards(HoldingAdminGuard)
   factoryReset() {
     return this.healthService.factoryResetDatabase();
+  }
+
+  @Get('backup')
+  @UseGuards(HoldingAdminGuard)
+  async downloadBackup(
+    @Res() res: Response,
+    @Query('organizationCode') organizationCode?: OrganizationCode,
+  ): Promise<void> {
+    const validOrg =
+      organizationCode === OrganizationCode.WAMIR ||
+      organizationCode === OrganizationCode.REI_SEGURANCA
+        ? organizationCode
+        : undefined;
+    const payload = await this.healthService.exportBackup(validOrg);
+    const dateSlug = new Date().toISOString().slice(0, 10);
+    const scopeSlug = validOrg ? validOrg.toLowerCase().replace('_', '-') : 'holding-completo';
+    const filename = `backup-${scopeSlug}-${dateSlug}.json`;
+
+    res.setHeader('Content-Type', 'application/json; charset=utf-8');
+    res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+    res.send(JSON.stringify(payload, null, 2));
   }
 }
 

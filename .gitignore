@@ -7,3 +7,5 @@ uploads/
 *.log
 *.tsbuildinfo
 .DS_Store
+desktop/dist-electron/
+desktop/renderer/

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Award,
@@ -24,6 +24,7 @@ import { Badge } from './components/ui/Badge';
 import { Button } from './components/ui/Button';
 import { Modal } from './components/ui/Modal';
 import { apiFetch } from './lib/api';
+import { initOfflineSyncListeners } from './lib/offlineSync';
 import { getUserPermissions } from './lib/rbac';
 import { AuthProvider, useAuth } from './modules/auth/AuthContext';
 import { AuditLogsPage } from './modules/auth/AuditLogsPage';
@@ -57,6 +58,12 @@ function AuthenticatedWorkspace(): JSX.Element {
   const [holdingConsoleMode, setHoldingConsoleMode] = useState<boolean>(true);
   const [alertsOpen, setAlertsOpen] = useState(false);
   const [twoFactorOpen, setTwoFactorOpen] = useState(false);
+
+  useEffect(() => {
+    return initOfflineSyncListeners(() => {
+      void queryClient.invalidateQueries();
+    });
+  }, [queryClient]);
 
   const { data: alerts = [] } = useQuery({
     queryKey: ['alerts', user?.activeOrganization.id],

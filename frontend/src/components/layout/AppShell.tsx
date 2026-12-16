@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
 import {
   Bell,
@@ -6,9 +6,17 @@ import {
   Menu,
   PanelLeftClose,
   PanelLeftOpen,
+  RefreshCw,
   ShieldCheck,
+  WifiOff,
   X,
 } from 'lucide-react';
+import {
+  getOfflineSyncState,
+  subscribeOfflineSync,
+  syncOfflineQueue,
+  type OfflineSyncState,
+} from '../../lib/offlineSync';
 import { getUserPermissions } from '../../lib/rbac';
 import type { UserSession } from '../../types/common';
 
@@ -50,6 +58,9 @@ export function AppShell({
 }: AppShellProps): JSX.Element {
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
+  const [syncState, setSyncState] = useState<OfflineSyncState>(() => getOfflineSyncState());
+
+  useEffect(() => subscribeOfflineSync(setSyncState), []);
 
   const groupedItems = navItems.reduce<Record<string, NavItem[]>>((acc, item) => {
     const group = item.group ?? 'Geral';
@@ -213,6 +224,34 @@ export function AppShell({
           </div>
 
           <div className="flex items-center gap-3">
+            {!syncState.online ? (
+              <span
+                className="inline-flex items-center gap-1.5 px-2.5 h-8 rounded-full bg-amber-50 border border-amber-200 text-amber-800 text-[11px] font-semibold whitespace-nowrap"
+                title="Sem ligação à internet — alterações guardadas localmente"
+              >
+                <WifiOff className="w-3.5 h-3.5" strokeWidth={2} />
+                <span className="hidden sm:inline">Sem internet</span>
+                {syncState.pendingCount > 0 ? (
+                  <span>({syncState.pendingCount} pendente{syncState.pendingCount > 1 ? 's' : ''})</span>
+                ) : null}
+              </span>
+            ) : syncState.syncing ? (
+              <span className="inline-flex items-center gap-1.5 px-2.5 h-8 rounded-full bg-blue-50 border border-blue-200 text-blue-700 text-[11px] font-semibold whitespace-nowrap">
+                <RefreshCw className="w-3.5 h-3.5 animate-spin" strokeWidth={2} />
+                <span className="hidden sm:inline">A sincronizar ({syncState.pendingCount})...</span>
+              </span>
+            ) : syncState.pendingCount > 0 ? (
+              <button
+                type="button"
+                onClick={() => void syncOfflineQueue()}
+                className="inline-flex items-center gap-1.5 px-2.5 h-8 rounded-full bg-amber-50 border border-amber-200 text-amber-800 hover:bg-amber-100 text-[11px] font-semibold whitespace-nowrap"
+                title="Clique para sincronizar alterações pendentes"
+              >
+                <RefreshCw className="w-3.5 h-3.5" strokeWidth={2} />
+                <span>Sincronizar ({syncState.pendingCount})</span>
+              </button>
+            ) : null}
+
             {user.isHoldingAdmin && onOpenHoldingConsole ? (
               <button
                 type="button"

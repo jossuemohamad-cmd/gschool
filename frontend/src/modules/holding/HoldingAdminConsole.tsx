@@ -7,6 +7,7 @@ import {
   CheckCircle2,
   Copy,
   Database,
+  Download,
   ExternalLink,
   GraduationCap,
   History,
@@ -31,7 +32,7 @@ import { ConfirmModal } from '../../components/ui/ConfirmModal';
 import { DataTable, type ColumnDef } from '../../components/ui/DataTable';
 import { Input } from '../../components/ui/Input';
 import { Modal } from '../../components/ui/Modal';
-import { ApiError, apiFetch } from '../../lib/api';
+import { ApiError, apiFetch, downloadAuthenticatedFile } from '../../lib/api';
 import {
   REI_PERMISSION_OPTIONS,
   WAMIR_PERMISSION_OPTIONS,
@@ -401,6 +402,21 @@ export function HoldingAdminConsole({
       await onEnterCompany(code);
     } finally {
       setSwitchingOrg(null);
+    }
+  };
+
+  const handleDownloadBackup = async (orgCode?: OrganizationCode): Promise<void> => {
+    setErrorMsg(null);
+    const dateSlug = new Date().toISOString().slice(0, 10);
+    const qs = orgCode ? `?organizationCode=${orgCode}` : '';
+    const filename = orgCode
+      ? `backup-${orgCode === 'WAMIR' ? 'wamir' : 'rei-seguranca'}-${dateSlug}.json`
+      : `backup-holding-completo-${dateSlug}.json`;
+    try {
+      await downloadAuthenticatedFile(`/system/backup${qs}`, filename);
+      setInfoMsg(`Backup descarregado com sucesso (${filename}).`);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Erro ao gerar backup.');
     }
   };
 
@@ -823,7 +839,7 @@ export function HoldingAdminConsole({
                   <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
                   Monitorização Técnica em Tempo Real
                 </span>
-                <div className="flex items-center gap-3">
+                <div className="flex flex-wrap items-center gap-3">
                   <button
                     type="button"
                     onClick={() => void refetchHealth()}
@@ -833,6 +849,14 @@ export function HoldingAdminConsole({
                     <RefreshCw className={`w-3.5 h-3.5 ${healthFetching ? 'animate-spin' : ''}`} />
                     Actualizar diagnóstico
                   </button>
+                  <Button
+                    variant="secondary"
+                    className="h-8 px-3 text-xs"
+                    onClick={() => void handleDownloadBackup()}
+                  >
+                    <Download className="w-3.5 h-3.5" />
+                    <span>Backup Global (.json)</span>
+                  </Button>
                   <Button
                     variant="danger"
                     className="h-8 px-3 text-xs"
@@ -950,6 +974,14 @@ export function HoldingAdminConsole({
                       <Users className="w-3.5 h-3.5" />
                       <span>Gerir Utilizadores</span>
                     </Button>
+                    <Button
+                      variant="secondary"
+                      className="h-9 px-3 text-xs"
+                      onClick={() => void handleDownloadBackup('WAMIR')}
+                    >
+                      <Download className="w-3.5 h-3.5" />
+                      <span>Backup Wamir</span>
+                    </Button>
                     <button
                       type="button"
                       disabled={switchingOrg !== null}
@@ -991,6 +1023,14 @@ export function HoldingAdminConsole({
                     >
                       <Users className="w-3.5 h-3.5" />
                       <span>Gerir Utilizadores</span>
+                    </Button>
+                    <Button
+                      variant="secondary"
+                      className="h-9 px-3 text-xs"
+                      onClick={() => void handleDownloadBackup('REI_SEGURANCA')}
+                    >
+                      <Download className="w-3.5 h-3.5" />
+                      <span>Backup Rei</span>
                     </Button>
                     <button
                       type="button"
@@ -1052,6 +1092,14 @@ export function HoldingAdminConsole({
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2">
+                  <Button
+                    variant="secondary"
+                    className="h-9 px-3 text-xs"
+                    onClick={() => void handleDownloadBackup(activeCompanyCode)}
+                  >
+                    <Download className="w-3.5 h-3.5" />
+                    <span>Backup Dados</span>
+                  </Button>
                   <Button
                     variant="secondary"
                     className="h-9 px-3 text-xs"

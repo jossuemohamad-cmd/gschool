@@ -1,0 +1,44 @@
+{
+  "name": "plataforma-holding-desktop",
+  "productName": "Plataforma Holding",
+  "version": "1.0.0",
+  "description": "Aplicação Desktop Windows — Wamir International School & Rei Segurança Privada, Lda",
+  "main": "main.js",
+  "private": true,
+  "scripts": {
+    "sync:renderer": "node sync-renderer.js",
+    "start": "node sync-renderer.js && electron .",
+    "build:exe": "node sync-renderer.js && electron-builder --win nsis"
+  },
+  "build": {
+    "appId": "mz.holding.plataforma",
+    "productName": "Plataforma Holding",
+    "directories": {
+      "output": "dist-electron"
+    },
+    "files": [
+      "main.js",
+      "preload.js",
+      "renderer/**/*",
+      "package.json"
+    ],
+    "win": {
+      "target": [
+        "nsis"
+      ],
+      "signAndEditExecutable": false,
+      "artifactName": "Plataforma-Holding-Setup-${version}.exe"
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Plataforma Holding"
+    }
+  },
+  "devDependencies": {
+    "electron": "^33.2.1",
+    "electron-builder": "^25.1.8"
+  }
+}
