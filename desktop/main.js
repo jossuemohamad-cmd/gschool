@@ -3,6 +3,7 @@ const http = require('node:http');
 const https = require('node:https');
 const fs = require('node:fs');
 const path = require('node:path');
+const { LocalDatabase } = require('./local-db');
 
 const API_TARGET = process.env.HOLDING_API_URL || 'https://gschool2.vercel.app';
 const RENDERER_DIR = fs.existsSync(path.join(__dirname, 'renderer'))
@@ -23,44 +24,127 @@ const MIME_TYPES = {
   '.ico': 'image/x-icon',
 };
 
-function proxyApiRequest(req, res) {
-  const targetUrl = new URL(req.url, API_TARGET);
-  const client = targetUrl.protocol === 'https:' ? https : http;
+let localDb = null;
+let lastRemoteCookies = '';
 
-  const headers = { ...req.headers };
-  headers.host = targetUrl.host;
-  delete headers.origin;
-  delete headers.referer;
+function forwardJsonToRemote(item) {
+  return new Promise((resolve, reject) => {
+    const targetUrl = new URL(`/api${item.path}`, API_TARGET);
+    const client = targetUrl.protocol === 'https:' ? https : http;
+    const payload = item.body ? JSON.stringify(item.body) : '';
+    const headers = {
+      'Content-Type': 'application/json',
+      'Content-Length': Buffer.byteLength(payload),
+      host: targetUrl.host,
+    };
+    if (item.orgCode) headers['X-Organization-ID'] = item.orgCode;
+    if (lastRemoteCookies) headers.cookie = lastRemoteCookies;
 
-  const proxyReq = client.request(
-    targetUrl,
-    {
-      method: req.method,
-      headers,
-    },
-    (proxyRes) => {
-      const outHeaders = { ...proxyRes.headers };
-      if (Array.isArray(outHeaders['set-cookie'])) {
-        outHeaders['set-cookie'] = outHeaders['set-cookie'].map((cookie) =>
-          cookie
-            .replace(/;\s*Domain=[^;]+/gi, '')
-            .replace(/;\s*Secure/gi, '')
-            .replace(/SameSite=None/gi, 'SameSite=Lax'),
-        );
-      }
-      res.writeHead(proxyRes.statusCode || 502, outHeaders);
-      proxyRes.pipe(res, { end: true });
-    },
-  );
-
-  proxyReq.on('error', () => {
-    if (!res.headersSent) {
-      res.writeHead(503, { 'Content-Type': 'application/json; charset=utf-8' });
-      res.end(JSON.stringify({ message: 'Sem ligação ao servidor.' }));
-    }
+    const req = client.request(
+      targetUrl,
+      { method: item.method, headers, timeout: 6000 },
+      (res) => {
+        res.resume();
+        resolve({ ok: res.statusCode >= 200 && res.statusCode < 300, status: res.statusCode });
+      },
+    );
+    req.on('error', reject);
+    req.on('timeout', () => {
+      req.destroy(new Error('timeout'));
+    });
+    if (payload) req.write(payload);
+    req.end();
   });
+}
 
-  req.pipe(proxyReq, { end: true });
+function handleApiWithLocalFallback(req, res) {
+  const chunks = [];
+  req.on('data', (c) => chunks.push(c));
+  req.on('end', () => {
+    const rawBody = Buffer.concat(chunks);
+    const targetUrl = new URL(req.url, API_TARGET);
+    const client = targetUrl.protocol === 'https:' ? https : http;
+
+    const headers = { ...req.headers };
+    headers.host = targetUrl.host;
+    delete headers.origin;
+    delete headers.referer;
+    if (rawBody.length > 0) {
+      headers['content-length'] = String(rawBody.length);
+    }
+
+    const fallbackToLocalDb = () => {
+      // Cria um stream sintético com o body já lido para o LocalDatabase processar instantaneamente
+      const { Readable } = require('node:stream');
+      const syntheticReq = Readable.from(rawBody.length > 0 ? [rawBody] : []);
+      syntheticReq.url = req.url;
+      syntheticReq.method = req.method;
+      syntheticReq.headers = req.headers;
+      void localDb.handleRequest(syntheticReq, res);
+    };
+
+    const proxyReq = client.request(
+      targetUrl,
+      {
+        method: req.method,
+        headers,
+        timeout: 4500,
+      },
+      (proxyRes) => {
+        if (proxyRes.statusCode >= 502 && proxyRes.statusCode <= 504) {
+          proxyRes.resume();
+          fallbackToLocalDb();
+          return;
+        }
+
+        const outHeaders = { ...proxyRes.headers };
+        if (Array.isArray(outHeaders['set-cookie'])) {
+          outHeaders['set-cookie'] = outHeaders['set-cookie'].map((cookie) =>
+            cookie
+              .replace(/;\s*Domain=[^;]+/gi, '')
+              .replace(/;\s*Secure/gi, '')
+              .replace(/SameSite=None/gi, 'SameSite=Lax'),
+          );
+          lastRemoteCookies = outHeaders['set-cookie']
+            .map((c) => c.split(';')[0])
+            .join('; ');
+        }
+
+        const resChunks = [];
+        proxyRes.on('data', (c) => resChunks.push(c));
+        proxyRes.on('end', () => {
+          const fullBuf = Buffer.concat(resChunks);
+          if (
+            req.method === 'GET' &&
+            proxyRes.statusCode === 200 &&
+            String(proxyRes.headers['content-type'] || '').includes('application/json')
+          ) {
+            try {
+              const parsed = JSON.parse(fullBuf.toString('utf8'));
+              const apiPath = req.url.replace(/^\/api/, '');
+              const orgCode = String(req.headers['x-organization-id'] || '').toUpperCase();
+              localDb.mirrorRemoteGet(apiPath, orgCode, parsed);
+            } catch {
+              // ignore mirror errors
+            }
+          }
+          res.writeHead(proxyRes.statusCode || 200, outHeaders);
+          res.end(fullBuf);
+        });
+      },
+    );
+
+    proxyReq.on('timeout', () => {
+      proxyReq.destroy(new Error('timeout'));
+    });
+
+    proxyReq.on('error', () => {
+      fallbackToLocalDb();
+    });
+
+    if (rawBody.length > 0) proxyReq.write(rawBody);
+    proxyReq.end();
+  });
 }
 
 function serveStaticFile(req, res) {
@@ -83,7 +167,7 @@ function startLocalServer() {
   return new Promise((resolve) => {
     const server = http.createServer((req, res) => {
       if ((req.url || '').startsWith('/api')) {
-        proxyApiRequest(req, res);
+        handleApiWithLocalFallback(req, res);
       } else {
         serveStaticFile(req, res);
       }
@@ -97,10 +181,19 @@ function startLocalServer() {
 
 let mainWindow = null;
 let localServer = null;
+let syncTimer = null;
 
 async function createWindow() {
+  localDb = new LocalDatabase(app.getPath('userData'));
   const { server, port } = await startLocalServer();
   localServer = server;
+
+  // Sincronização automática da fila local quando houver internet
+  syncTimer = setInterval(() => {
+    if (localDb && localDb.data.syncQueue.length > 0) {
+      void localDb.flushSyncQueue(forwardJsonToRemote);
+    }
+  }, 15_000);
 
   const iconPath = path.join(RENDERER_DIR, 'logos', 'wamir-school.png');
   mainWindow = new BrowserWindow({
@@ -158,10 +251,7 @@ async function createWindow() {
 app.whenReady().then(createWindow);
 
 app.on('window-all-closed', () => {
-  if (localServer) {
-    localServer.close();
-  }
-  if (process.platform !== 'darwin') {
-    app.quit();
-  }
+  if (syncTimer) clearInterval(syncTimer);
+  if (localServer) localServer.close();
+  if (process.platform !== 'darwin') app.quit();
 });
