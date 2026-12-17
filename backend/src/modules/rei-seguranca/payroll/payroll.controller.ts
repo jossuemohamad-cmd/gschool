@@ -11,6 +11,7 @@ import {
   Query,
   Res,
 } from '@nestjs/common';
+import { buildDocumentFilename } from '../../../common/utils/filename.util';
 import {
   Prisma,
   ReiAttendanceStatus,
@@ -166,7 +167,10 @@ export class ReiPayrollService {
     });
   }
 
-  async generatePayslipPdf(organizationId: string, id: string): Promise<Buffer> {
+  async generatePayslipPdf(
+    organizationId: string,
+    id: string,
+  ): Promise<{ buffer: Buffer; filename: string }> {
     const payroll = await this.prisma.reiPayroll.findFirst({
       where: { id, organizationId },
       include: { employee: { include: { branch: true } } },
@@ -197,7 +201,17 @@ export class ReiPayrollService {
       `,
     );
 
-    return this.exportService.generatePdfFromHtml(html);
+    const buffer = await this.exportService.generatePdfFromHtml(html);
+    const filename = buildDocumentFilename(
+      [
+        'Recibo-Vencimento',
+        payroll.employee.fullName,
+        payroll.employee.employeeCode,
+        payroll.referenceMonth,
+      ],
+      'pdf',
+    );
+    return { buffer, filename };
   }
 }
 
@@ -247,9 +261,9 @@ export class ReiPayrollController {
     @Param('id') id: string,
     @Res() res: Response,
   ): Promise<void> {
-    const pdf = await this.payrollService.generatePayslipPdf(organizationId, id);
+    const { buffer, filename } = await this.payrollService.generatePayslipPdf(organizationId, id);
     res.setHeader('Content-Type', 'application/pdf');
-    res.setHeader('Content-Disposition', `inline; filename="vencimento-${id}.pdf"`);
-    res.send(pdf);
+    res.setHeader('Content-Disposition', `inline; filename="${filename}"`);
+    res.send(buffer);
   }
 }

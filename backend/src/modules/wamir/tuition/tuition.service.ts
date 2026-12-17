@@ -7,6 +7,7 @@ import {
   WamirTuitionStatus,
 } from '@prisma/client';
 import { DocumentsExportService } from '../../../core/documents-export/documents-export.service';
+import { buildDocumentFilename } from '../../../common/utils/filename.util';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { WamirTreasuryService } from '../treasury/treasury.service';
 import type { GenerateTuitionsDto, PayTuitionDto } from './tuition.dto';
@@ -234,7 +235,7 @@ export class WamirTuitionService {
   async generateInvoicePdf(
     organizationId: string,
     tuitionId: string,
-  ): Promise<{ buffer: Buffer; invoiceNumber: string }> {
+  ): Promise<{ buffer: Buffer; invoiceNumber: string; filename: string }> {
     const tuition = await this.prisma.wamirTuition.findFirst({
       where: { id: tuitionId, organizationId },
       include: {
@@ -296,7 +297,11 @@ export class WamirTuitionService {
     );
 
     const buffer = await this.exportService.generatePdfFromHtml(html);
-    return { buffer, invoiceNumber };
+    const filename = buildDocumentFilename(
+      ['Fatura-Propina', tuition.referenceMonth, tuition.student.fullName, tuition.student.studentCode],
+      'pdf',
+    );
+    return { buffer, invoiceNumber, filename };
   }
 
   async exemptTuition(organizationId: string, tuitionId: string) {

@@ -6,6 +6,7 @@ import {
   WamirTransactionType,
 } from '@prisma/client';
 import { DocumentsExportService } from '../../../core/documents-export/documents-export.service';
+import { buildDocumentFilename } from '../../../common/utils/filename.util';
 import { PrismaService } from '../../../prisma/prisma.service';
 import type { CreateWamirTransactionDto, OpenCashRegisterDto } from './treasury.dto';
 
@@ -196,7 +197,10 @@ export class WamirTreasuryService {
     });
   }
 
-  async generateReceiptPdf(organizationId: string, transactionId: string): Promise<Buffer> {
+  async generateReceiptPdf(
+    organizationId: string,
+    transactionId: string,
+  ): Promise<{ buffer: Buffer; filename: string }> {
     const tx = await this.prisma.wamirTransaction.findFirst({
       where: { id: transactionId, organizationId },
       include: {
@@ -220,6 +224,7 @@ export class WamirTreasuryService {
           <p><strong>Tipo:</strong> ${tx.type === 'INCOME' ? 'Entrada (Receita)' : 'Saída (Despesa)'}</p>
           <p><strong>Categoria:</strong> ${tx.category}</p>
           ${tx.student ? `<p><strong>Aluno:</strong> ${tx.student.fullName} (${tx.student.studentCode}) — Curso: ${tx.student.schoolClass.course.name} | Turma: ${tx.student.schoolClass.name}</p>` : ''}
+          ${tx.student?.guardianName ? `<p><strong>Encarregado de Educação:</strong> ${tx.student.guardianName}</p>` : ''}
           <p><strong>Descrição:</strong> ${tx.description}</p>
           <p><strong>Método de Pagamento:</strong> ${tx.paymentMethod}</p>
           <p style="font-size:15px; margin-top:12px;"><strong>Valor Total:</strong> ${this.exportService.formatCurrencyMT(tx.amount.toString())}</p>
@@ -227,7 +232,17 @@ export class WamirTreasuryService {
       `,
     );
 
-    return this.exportService.generatePdfFromHtml(html);
+    const buffer = await this.exportService.generatePdfFromHtml(html);
+    const filename = buildDocumentFilename(
+      [
+        'Recibo',
+        tx.receiptNumber,
+        tx.student?.fullName ?? tx.category,
+        tx.student?.studentCode ?? null,
+      ],
+      'pdf',
+    );
+    return { buffer, filename };
   }
 
   async exportReport(
@@ -639,10 +654,16 @@ export class WamirTreasuryService {
       this.exportService.wrapCorporateHtml('Wamir International School', title, bodyHtml),
     );
 
+    const reportSlugMap: Record<'daily' | 'monthly' | 'annual', string[]> = {
+      daily: ['Fecho-de-Caixa-Diario', params.date ?? now.toISOString().slice(0, 10)],
+      monthly: ['Relatorio-Tesouraria-Mensal', targetMonth],
+      annual: ['Relatorio-Tesouraria-Anual', String(targetYear)],
+    };
+
     return {
       buffer: pdf,
       mimeType: 'application/pdf',
-      filename: `wamir-${reportType}.pdf`,
+      filename: buildDocumentFilename(reportSlugMap[reportType], 'pdf'),
     };
   }
 }

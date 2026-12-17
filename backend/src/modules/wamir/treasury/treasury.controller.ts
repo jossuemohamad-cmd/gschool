@@ -73,9 +73,9 @@ export class WamirTreasuryController {
     @Param('id') id: string,
     @Res() res: Response,
   ): Promise<void> {
-    const buffer = await this.treasuryService.generateReceiptPdf(organizationId, id);
+    const { buffer, filename } = await this.treasuryService.generateReceiptPdf(organizationId, id);
     res.setHeader('Content-Type', 'application/pdf');
-    res.setHeader('Content-Disposition', `inline; filename="recibo-${id}.pdf"`);
+    res.setHeader('Content-Disposition', `inline; filename="${filename}"`);
     res.send(buffer);
   }
 

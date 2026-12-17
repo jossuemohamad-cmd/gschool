@@ -55,12 +55,12 @@ export class WamirTuitionController {
     @Param('id') id: string,
     @Res() res: Response,
   ): Promise<void> {
-    const { buffer, invoiceNumber } = await this.tuitionService.generateInvoicePdf(
+    const { buffer, filename } = await this.tuitionService.generateInvoicePdf(
       organizationId,
       id,
     );
     res.setHeader('Content-Type', 'application/pdf');
-    res.setHeader('Content-Disposition', `inline; filename="${invoiceNumber}.pdf"`);
+    res.setHeader('Content-Disposition', `inline; filename="${filename}"`);
     res.send(buffer);
   }
 

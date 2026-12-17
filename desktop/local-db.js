@@ -19,6 +19,24 @@ function verifyPassword(password, stored) {
   return computed === h;
 }
 
+function sanitizeFilenamePart(value, fallback = '') {
+  const cleaned = String(value ?? '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-zA-Z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 60);
+  return cleaned || fallback;
+}
+
+function buildDocumentFilename(parts, ext = 'pdf') {
+  const normalized = parts
+    .map((part) => sanitizeFilenamePart(part === null || part === undefined ? '' : String(part)))
+    .filter(Boolean);
+  const base = normalized.length > 0 ? normalized.join('-') : 'Documento-Holding';
+  return `${base}.${ext}`;
+}
+
 function buildMinimalPdf(title, lines) {
   const safe = (t) =>
     String(t || '')
@@ -865,13 +883,39 @@ class LocalDatabase {
       this.enqueueSync(method, apiPath, body, orgCode);
       return this.sendJson(res, 201, { student });
     }
-    if (apiPath.match(/^\/wamir\/students\/[^/]+\/(card|document)$/) && method === 'GET') {
+    if (apiPath.match(/^\/wamir\/students\/[^/]+\/card$/) && method === 'GET') {
       const studentId = apiPath.split('/')[3];
       const st = w.students.find((s) => s.id === studentId);
-      return this.sendPdf(res, `documento-${st ? st.studentCode : 'aluno'}.pdf`, 'Wamir International School', [
-        `Documento Oficial (Modo Local)`,
-        `Aluno: ${st ? st.fullName : '—'} (${st ? st.studentCode : '—'})`,
-        `Data: ${new Date().toLocaleDateString('pt-PT')}`,
+      const fname = buildDocumentFilename(['Cartao-Estudante', st?.fullName || 'Aluno', st?.studentCode || null]);
+      return this.sendPdf(res, fname, 'Wamir International School — Cartao de Estudante', [
+        `Codigo: ${st ? st.studentCode : '-'}`,
+        `Aluno: ${st ? st.fullName : '-'}`,
+        `Encarregado: ${st ? st.guardianName : '-'}`,
+        `Data de Emissao: ${new Date().toLocaleDateString('pt-PT')}`,
+      ]);
+    }
+    if (apiPath.match(/^\/wamir\/students\/[^/]+\/document$/) && method === 'GET') {
+      const studentId = apiPath.split('/')[3];
+      const docType = (query.get('type') || 'FREQUENCY').toUpperCase();
+      const st = w.students.find((s) => s.id === studentId);
+      const slug =
+        docType === 'CERTIFICATE'
+          ? 'Certificado-Conclusao'
+          : docType === 'INTERNSHIP'
+            ? 'Declaracao-Estagio'
+            : 'Declaracao-Frequencia';
+      const titleLabel =
+        docType === 'CERTIFICATE'
+          ? 'Certificado de Conclusao'
+          : docType === 'INTERNSHIP'
+            ? 'Declaracao de Estagio'
+            : 'Declaracao de Frequencia';
+      const fname = buildDocumentFilename([slug, st?.fullName || 'Aluno', st?.studentCode || null]);
+      return this.sendPdf(res, fname, `Wamir International School — ${titleLabel}`, [
+        `Documento: ${titleLabel}`,
+        `Estudante: ${st ? st.fullName : '-'} (${st ? st.studentCode : '-'})`,
+        `Encarregado: ${st ? st.guardianName : '-'}`,
+        `Data de Emissao: ${new Date().toLocaleDateString('pt-PT')}`,
       ]);
     }
     if (apiPath.match(/^\/wamir\/students\/[^/]+$/) && method === 'GET') {
@@ -947,10 +991,60 @@ class LocalDatabase {
       this.enqueueSync(method, apiPath, body, orgCode);
       return this.sendJson(res, 201, tx);
     }
-    if (apiPath.includes('/receipt') || apiPath.includes('/invoice') || apiPath.includes('/reports/')) {
-      return this.sendPdf(res, 'documento-wamir.pdf', 'Wamir International School', [
-        `Documento emitido em Modo Local Embutido`,
-        `Data: ${new Date().toLocaleDateString('pt-PT')}`,
+    if (apiPath.match(/^\/wamir\/treasury\/transactions\/[^/]+\/receipt$/) && method === 'GET') {
+      const txId = apiPath.split('/')[4];
+      const tx = w.transactions.find((t) => t.id === txId);
+      const st = tx?.studentId ? w.students.find((s) => s.id === tx.studentId) : null;
+      const fname = buildDocumentFilename([
+        'Recibo',
+        tx?.receiptNumber || 'Pagamento',
+        st?.fullName || tx?.student?.fullName || tx?.category || 'Tesouraria',
+        st?.studentCode || tx?.student?.studentCode || null,
+      ]);
+      return this.sendPdf(res, fname, `Wamir International School — Recibo ${tx?.receiptNumber || ''}`, [
+        `Recibo N.: ${tx?.receiptNumber || '-'}`,
+        `Data: ${tx?.createdAt ? new Date(tx.createdAt).toLocaleDateString('pt-PT') : new Date().toLocaleDateString('pt-PT')}`,
+        `Categoria: ${tx?.category || '-'}`,
+        `Aluno: ${st ? `${st.fullName} (${st.studentCode})` : tx?.student?.fullName || 'Movimento Geral'}`,
+        st?.guardianName ? `Encarregado: ${st.guardianName}` : `Metodo: ${tx?.paymentMethod || 'Numerario'}`,
+        `Descricao: ${tx?.description || '-'}`,
+        `Valor Total: ${tx?.amount || '0.00'} MT`,
+      ]);
+    }
+    if (apiPath.match(/^\/wamir\/tuition\/[^/]+\/invoice$/) && method === 'GET') {
+      const tid = apiPath.split('/')[3];
+      const tuition = w.tuitions.find((t) => t.id === tid);
+      const st = tuition ? w.students.find((s) => s.id === tuition.studentId) || tuition.student : null;
+      const fname = buildDocumentFilename([
+        'Fatura-Propina',
+        tuition?.referenceMonth || new Date().toISOString().slice(0, 7),
+        st?.fullName || 'Aluno',
+        st?.studentCode || null,
+      ]);
+      return this.sendPdf(res, fname, 'Wamir International School — Fatura de Propina', [
+        `Aluno: ${st ? `${st.fullName} (${st.studentCode})` : '-'}`,
+        st?.guardianName ? `Encarregado: ${st.guardianName}` : 'Encarregado: -',
+        `Mes de Referencia: ${tuition?.referenceMonth || '-'}`,
+        `Valor da Propina: ${tuition?.amount || '0.00'} MT`,
+        `Valor Pago: ${tuition?.paidAmount || '0.00'} MT`,
+        `Estado: ${tuition?.status || '-'}`,
+      ]);
+    }
+    if (apiPath.startsWith('/wamir/treasury/reports/') && method === 'GET') {
+      const reportType = apiPath.split('/').pop();
+      const today = new Date().toISOString().slice(0, 10);
+      const slugMap = {
+        daily: ['Fecho-de-Caixa-Diario', query.get('date') || today],
+        monthly: ['Relatorio-Tesouraria-Mensal', query.get('month') || today.slice(0, 7)],
+        annual: ['Relatorio-Tesouraria-Anual', query.get('year') || today.slice(0, 4)],
+        'by-category': ['Relatorio-Por-Categoria', query.get('year') || today.slice(0, 4)],
+        'by-class': ['Relatorio-Propinas-Por-Turma', query.get('year') || today.slice(0, 4)],
+      };
+      const fname = buildDocumentFilename(slugMap[reportType] || ['Relatorio-Tesouraria-Wamir', today]);
+      return this.sendPdf(res, fname, `Wamir International School — ${fname.replace(/\.pdf$/, '').replace(/-/g, ' ')}`, [
+        `Relatorio: ${fname.replace(/\.pdf$/, '').replace(/-/g, ' ')}`,
+        `Total de Movimentos Registados: ${w.transactions.length}`,
+        `Data de Emissao: ${new Date().toLocaleDateString('pt-PT')}`,
       ]);
     }
 
@@ -1141,10 +1235,38 @@ class LocalDatabase {
     if (mapEndpoint('/rei/training', 'trainings', null, null)) return;
     if (mapEndpoint('/rei/archive', 'documents', null, null)) return;
 
-    if (apiPath.includes('/reports/') || apiPath.includes('/payslip')) {
-      return this.sendPdf(res, 'relatorio-rei.pdf', 'Rei Seguranca Privada, Lda', [
-        `Documento emitido em Modo Local Embutido`,
-        `Data: ${new Date().toLocaleDateString('pt-PT')}`,
+    if (apiPath.match(/^\/rei\/payroll\/[^/]+\/payslip$/) && method === 'GET') {
+      const pid = apiPath.split('/')[3];
+      const payroll = r.payrolls.find((p) => p.id === pid);
+      const emp = payroll ? r.employees.find((e) => e.id === payroll.employeeId) || payroll.employee : null;
+      const fname = buildDocumentFilename([
+        'Recibo-Vencimento',
+        emp?.fullName || 'Funcionario',
+        emp?.employeeCode || null,
+        payroll?.referenceMonth || new Date().toISOString().slice(0, 7),
+      ]);
+      return this.sendPdf(res, fname, 'Rei Seguranca Privada — Recibo de Vencimento', [
+        `Funcionario: ${emp ? `${emp.fullName} (${emp.employeeCode || ''})` : '-'}`,
+        `Mes de Referencia: ${payroll?.referenceMonth || '-'}`,
+        `Vencimento Liquido: ${payroll?.netSalary || payroll?.baseSalary || '0.00'} MT`,
+        `Data de Emissao: ${new Date().toLocaleDateString('pt-PT')}`,
+      ]);
+    }
+    if (apiPath.startsWith('/rei/finance/reports/') && method === 'GET') {
+      const reportType = apiPath.split('/').pop();
+      const today = new Date().toISOString().slice(0, 10);
+      const reiSlugMap = {
+        cashflow: ['Relatorio-Fluxo-Caixa-Rei', today],
+        debts: ['Relatorio-Dividas-Clientes-Rei', today],
+        payroll: ['Relatorio-Folha-Salarial-Rei', today],
+        profitability: ['Relatorio-Rentabilidade-Contratos-Rei', today],
+        employees: ['Relatorio-Efectivos-Rei', today],
+        incidents: ['Relatorio-Ocorrencias-Rei', today],
+      };
+      const fname = buildDocumentFilename(reiSlugMap[reportType] || ['Relatorio-Rei-Seguranca', today]);
+      return this.sendPdf(res, fname, `Rei Seguranca Privada — ${fname.replace(/\.pdf$/, '').replace(/-/g, ' ')}`, [
+        `Relatorio: ${fname.replace(/\.pdf$/, '').replace(/-/g, ' ')}`,
+        `Data de Emissao: ${new Date().toLocaleDateString('pt-PT')}`,
       ]);
     }
 

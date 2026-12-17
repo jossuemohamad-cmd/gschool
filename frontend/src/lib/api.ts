@@ -189,6 +189,41 @@ export async function apiFetch<T>(
   return data;
 }
 
+function extractFilenameFromHeader(disposition: string | null): string | null {
+  if (!disposition) return null;
+  const utf8Match = disposition.match(/filename\*=UTF-8''([^;\n]+)/i);
+  if (utf8Match?.[1]) {
+    try {
+      return decodeURIComponent(utf8Match[1].trim().replace(/^["']|["']$/g, ''));
+    } catch {
+      return utf8Match[1].trim().replace(/^["']|["']$/g, '');
+    }
+  }
+  const asciiMatch = disposition.match(/filename=["']?([^"';\n]+)["']?/i);
+  return asciiMatch?.[1] ? asciiMatch[1].trim() : null;
+}
+
+function buildFallbackDownloadName(normalizedPath: string, mimeType: string): string {
+  const clean = normalizedPath.split('?')[0];
+  const ext = mimeType.includes('spreadsheetml') || clean.includes('format=xlsx')
+    ? 'xlsx'
+    : mimeType.includes('pdf')
+      ? 'pdf'
+      : 'bin';
+  const date = new Date().toISOString().slice(0, 10);
+
+  if (clean.includes('/tuition/') && clean.endsWith('/invoice')) return `Fatura-Propina-${date}.${ext}`;
+  if (clean.includes('/transactions/') && clean.endsWith('/receipt')) return `Recibo-Pagamento-${date}.${ext}`;
+  if (clean.includes('/reports/daily')) return `Fecho-de-Caixa-Diario-${date}.${ext}`;
+  if (clean.includes('/reports/monthly')) return `Relatorio-Tesouraria-Mensal-${date}.${ext}`;
+  if (clean.includes('/reports/annual')) return `Relatorio-Tesouraria-Anual-${date}.${ext}`;
+  if (clean.includes('/reports/')) return `Relatorio-Financeiro-${date}.${ext}`;
+  if (clean.endsWith('/card')) return `Cartao-Estudante-${date}.${ext}`;
+  if (clean.endsWith('/document')) return `Declaracao-Estudante-${date}.${ext}`;
+  if (clean.endsWith('/payslip')) return `Recibo-Vencimento-${date}.${ext}`;
+  return `Documento-Holding-${date}.${ext}`;
+}
+
 export async function downloadAuthenticatedFile(
   pathOrApiUrl: string,
   filename?: string,
@@ -224,27 +259,17 @@ export async function downloadAuthenticatedFile(
   }
 
   const blob = await response.blob();
-  const objectUrl = URL.createObjectURL(blob);
+  const serverFilename = extractFilenameFromHeader(response.headers.get('Content-Disposition'));
+  const resolvedName =
+    filename || serverFilename || buildFallbackDownloadName(normalizedPath, blob.type);
 
-  if (filename) {
-    const link = document.createElement('a');
-    link.href = objectUrl;
-    link.download = filename;
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
-  } else {
-    const opened = window.open(objectUrl, '_blank', 'noopener,noreferrer');
-    if (!opened) {
-      const fallbackName = blob.type.includes('pdf') ? 'documento.pdf' : 'ficheiro';
-      const link = document.createElement('a');
-      link.href = objectUrl;
-      link.download = fallbackName;
-      document.body.appendChild(link);
-      link.click();
-      link.remove();
-    }
-  }
+  const objectUrl = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = objectUrl;
+  link.download = resolvedName;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
 
   setTimeout(() => URL.revokeObjectURL(objectUrl), 60_000);
 }

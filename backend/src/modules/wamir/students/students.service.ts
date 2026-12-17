@@ -5,6 +5,7 @@ import {
   WamirTransactionType,
 } from '@prisma/client';
 import { DocumentsExportService } from '../../../core/documents-export/documents-export.service';
+import { buildDocumentFilename } from '../../../common/utils/filename.util';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { WamirTreasuryService } from '../treasury/treasury.service';
 import type { CreateWamirStudentDto, UpdateWamirStudentDto } from './students.dto';
@@ -286,7 +287,13 @@ export class WamirStudentsService {
     );
 
     const buffer = await this.exportService.generatePdfFromHtml(html);
-    return { buffer, filename: `cartao-estudante-${student.studentCode}.pdf` };
+    return {
+      buffer,
+      filename: buildDocumentFilename(
+        ['Cartao-Estudante', student.fullName, student.studentCode],
+        'pdf',
+      ),
+    };
   }
 
   async generateAcademicDocumentPdf(
@@ -351,6 +358,12 @@ export class WamirStudentsService {
     );
 
     const buffer = await this.exportService.generatePdfFromHtml(html);
-    return { buffer, filename: `${meta.slug}-${student.studentCode}.pdf` };
+    return {
+      buffer,
+      filename: buildDocumentFilename(
+        [meta.slug, student.fullName, student.studentCode],
+        'pdf',
+      ),
+    };
   }
 }
