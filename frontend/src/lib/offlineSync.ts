@@ -252,16 +252,31 @@ function emitState(patch: Partial<OfflineSyncState>): void {
   listeners.forEach((fn) => fn(syncState));
 }
 
-export function markNetworkOffline(): void {
-  if (syncState.online) {
-    emitState({ online: false });
+export function isDesktopApp(): boolean {
+  return (
+    typeof window !== 'undefined' &&
+    Boolean((window as { holdingDesktop?: { isDesktop?: boolean } }).holdingDesktop?.isDesktop)
+  );
+}
+
+export function markNetworkOffline(pendingOverride?: number): void {
+  const patch: Partial<OfflineSyncState> = { online: false };
+  if (typeof pendingOverride === 'number') {
+    patch.pendingCount = pendingOverride;
+  }
+  if (syncState.online || (typeof pendingOverride === 'number' && syncState.pendingCount !== pendingOverride)) {
+    emitState(patch);
   }
 }
 
-export function markNetworkOnline(): void {
-  if (!syncState.online) {
-    emitState({ online: true });
-    if (syncState.pendingCount > 0) {
+export function markNetworkOnline(pendingOverride?: number): void {
+  const patch: Partial<OfflineSyncState> = { online: true };
+  if (typeof pendingOverride === 'number') {
+    patch.pendingCount = pendingOverride;
+  }
+  if (!syncState.online || (typeof pendingOverride === 'number' && syncState.pendingCount !== pendingOverride)) {
+    emitState(patch);
+    if (!isDesktopApp() && syncState.pendingCount > 0) {
       void syncOfflineQueue();
     }
   }

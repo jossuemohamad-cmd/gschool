@@ -2,6 +2,7 @@ import type { OrganizationCode } from '../types/common';
 import {
   enqueueOfflineMutation,
   getCachedResponse,
+  isDesktopApp,
   markNetworkOffline,
   markNetworkOnline,
   setCachedResponse,
@@ -55,14 +56,17 @@ export async function apiFetch<T>(
     headers.set('X-Organization-ID', activeOrganizationHeader);
   }
 
+  const desktop = isDesktopApp();
   const method = (init.method ?? 'GET').toUpperCase();
   const isGet = method === 'GET';
   const cacheableGet =
+    !desktop &&
     isGet &&
     !path.startsWith('/auth/') &&
     !path.startsWith('/system/health') &&
     !path.startsWith('/system/backup');
   const queueableMutation =
+    !desktop &&
     ['POST', 'PATCH', 'PUT', 'DELETE'].includes(method) &&
     !(init.body instanceof FormData) &&
     !path.startsWith('/auth/') &&
@@ -71,7 +75,7 @@ export async function apiFetch<T>(
 
   const cacheKey = `${activeOrganizationHeader ?? 'GLOBAL'}:${path}`;
 
-  if (typeof navigator !== 'undefined' && !navigator.onLine) {
+  if (!desktop && typeof navigator !== 'undefined' && !navigator.onLine) {
     markNetworkOffline();
     if (cacheableGet) {
       const cached = await getCachedResponse<T>(cacheKey);
@@ -118,8 +122,14 @@ export async function apiFetch<T>(
     throw networkErr;
   }
 
-  // Proxy local (Electron/Vite) ou gateway retorna 502/503/504 quando o servidor está inacessível sem internet
-  if (response.status === 502 || response.status === 503 || response.status === 504) {
+  const holdingMode = response.headers.get('X-Holding-Mode');
+  const pendingHeader = response.headers.get('X-Holding-Pending-Sync');
+  const pendingCount = pendingHeader !== null ? Number.parseInt(pendingHeader, 10) : undefined;
+  const validPending = Number.isFinite(pendingCount) ? pendingCount : undefined;
+
+  if (holdingMode === 'offline-local') {
+    markNetworkOffline(validPending);
+  } else if (!desktop && (response.status === 502 || response.status === 503 || response.status === 504)) {
     markNetworkOffline();
     if (cacheableGet) {
       const cached = await getCachedResponse<T>(cacheKey);
@@ -137,7 +147,7 @@ export async function apiFetch<T>(
       return { offlineQueued: true } as T;
     }
   } else if (response.ok) {
-    markNetworkOnline();
+    markNetworkOnline(validPending);
   }
 
   if (

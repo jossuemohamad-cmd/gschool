@@ -75,7 +75,7 @@ class LocalDatabase {
       try {
         const parsed = JSON.parse(fs.readFileSync(this.dbPath, 'utf8'));
         if (parsed && Array.isArray(parsed.organizations) && Array.isArray(parsed.users)) {
-          return parsed;
+          return this.normalizeData(parsed);
         }
       } catch {
         // corrompido: recria abaixo
@@ -84,6 +84,16 @@ class LocalDatabase {
     const fresh = this.createInitialState();
     this.saveData(fresh);
     return fresh;
+  }
+
+  normalizeData(parsed) {
+    const base = this.createInitialState();
+    return {
+      ...base,
+      ...parsed,
+      wamir: { ...base.wamir, ...(parsed.wamir || {}) },
+      rei: { ...base.rei, ...(parsed.rei || {}) },
+    };
   }
 
   createInitialState() {
@@ -144,6 +154,8 @@ class LocalDatabase {
       alerts: [],
       auditLogs: [],
       errorLogs: [],
+      storedFiles: [],
+      lastActiveUserId: null,
       syncQueue: [],
       wamir: {
         courses: [],
@@ -255,6 +267,28 @@ class LocalDatabase {
       } else if (cleanPath === '/rei/tenders' && Array.isArray(payload)) {
         this.data.rei.tenders = payload;
         this.save();
+      } else if (cleanPath === '/rei/operations/incidents' && Array.isArray(payload)) {
+        this.data.rei.incidents = payload;
+        this.save();
+      } else if (cleanPath === '/rei/operations/supervisions' && Array.isArray(payload)) {
+        this.data.rei.supervisions = payload;
+        this.save();
+      } else if (cleanPath === '/rei/operations/attendances' && Array.isArray(payload)) {
+        this.data.rei.attendances = payload;
+        this.save();
+      } else if (cleanPath === '/rei/hr/trainings' && Array.isArray(payload)) {
+        this.data.rei.trainings = payload;
+        this.save();
+      } else if (cleanPath === '/rei/documents' && Array.isArray(payload)) {
+        this.data.rei.documents = payload;
+        this.save();
+      } else if (cleanPath === '/auth/me' && payload && payload.id) {
+        this.data.lastActiveUserId = payload.id;
+        const idx = this.data.users.findIndex((u) => u.email === String(payload.email || '').toLowerCase());
+        if (idx >= 0) {
+          this.data.users[idx].id = payload.id;
+        }
+        this.save();
       }
     } catch {
       // ignora erro de espelhamento
@@ -324,8 +358,16 @@ class LocalDatabase {
     const cookieHeader = req.headers.cookie || '';
     const match = cookieHeader.match(/holding_local_uid=([^;]+)/);
     const uid = match ? decodeURIComponent(match[1]) : null;
-    if (!uid) return null;
-    return this.data.users.find((u) => u.id === uid && u.active) || null;
+    if (uid) {
+      return this.data.users.find((u) => u.id === uid && u.active) || null;
+    }
+    if (
+      (cookieHeader.includes('accessToken=') || cookieHeader.includes('refreshToken=')) &&
+      this.data.lastActiveUserId
+    ) {
+      return this.data.users.find((u) => u.id === this.data.lastActiveUserId && u.active) || null;
+    }
+    return null;
   }
 
   resolveOrgCode(req, user) {
@@ -341,6 +383,8 @@ class LocalDatabase {
   sendJson(res, status, data, extraHeaders = {}) {
     res.writeHead(status, {
       'Content-Type': 'application/json; charset=utf-8',
+      'X-Holding-Mode': 'offline-local',
+      'X-Holding-Pending-Sync': String(this.data.syncQueue.length),
       ...extraHeaders,
     });
     res.end(JSON.stringify(data));
@@ -352,6 +396,8 @@ class LocalDatabase {
       'Content-Type': 'application/pdf',
       'Content-Disposition': `inline; filename="${filename}"`,
       'Content-Length': buf.length,
+      'X-Holding-Mode': 'offline-local',
+      'X-Holding-Pending-Sync': String(this.data.syncQueue.length),
     });
     res.end(buf);
   }
@@ -395,6 +441,8 @@ class LocalDatabase {
           });
         }
       }
+      this.data.lastActiveUserId = user.id;
+      this.save();
       const session = this.buildSession(user, orgCode);
       return this.sendJson(
         res,
@@ -405,6 +453,8 @@ class LocalDatabase {
     }
 
     if (apiPath === '/auth/logout' && method === 'POST') {
+      this.data.lastActiveUserId = null;
+      this.save();
       return this.sendJson(
         res,
         200,
@@ -431,6 +481,16 @@ class LocalDatabase {
       const target = path.join(this.filesDir, key);
       fs.mkdirSync(path.dirname(target), { recursive: true });
       fs.writeFileSync(target, raw);
+      const org = this.data.organizations.find((o) => o.code === orgCode);
+      this.data.storedFiles.unshift({
+        id,
+        organizationId: org ? org.id : orgCode,
+        key,
+        folder,
+        size: raw.length,
+        createdAt: new Date().toISOString(),
+      });
+      this.save();
       return this.sendJson(res, 201, { key, url: `/api/storage/files/${key}` });
     }
 

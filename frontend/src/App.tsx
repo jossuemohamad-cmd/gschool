@@ -20,6 +20,7 @@ import {
 import { AppShell } from './components/layout/AppShell';
 import type { NavItem } from './components/layout/AppShell';
 import { ErrorBoundary } from './components/ErrorBoundary';
+import { AppSessionLoader } from './components/AppSessionLoader';
 import { SystemErrorScreen } from './components/SystemErrorScreen';
 import { Badge } from './components/ui/Badge';
 import { Button } from './components/ui/Button';
@@ -128,11 +129,7 @@ function AuthenticatedWorkspace(): JSX.Element {
   }
 
   if (loading) {
-    return (
-      <div className="min-h-screen bg-slate-50 flex items-center justify-center text-sm text-slate-500">
-        A carregar sessão...
-      </div>
-    );
+    return <AppSessionLoader />;
   }
 
   if (!user) {

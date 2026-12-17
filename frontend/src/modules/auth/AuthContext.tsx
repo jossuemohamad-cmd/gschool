@@ -3,6 +3,7 @@ import type { ReactNode } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { ApiError, apiFetch, setApiOrganizationHeader } from '../../lib/api';
 import {
+  isDesktopApp,
   markNetworkOffline,
   prefetchOfflineData,
   saveOfflineCredential,
@@ -75,7 +76,8 @@ export function AuthProvider({ children }: { children: ReactNode }): JSX.Element
   );
 
   const refreshSession = useCallback(async () => {
-    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+    const desktop = isDesktopApp();
+    if (!desktop && typeof navigator !== 'undefined' && !navigator.onLine) {
       const cached = readOfflineSession();
       if (cached) {
         applySession(cached);
@@ -95,7 +97,9 @@ export function AuthProvider({ children }: { children: ReactNode }): JSX.Element
         applySession(refreshed.session);
       } catch {
         const cached =
-          typeof navigator !== 'undefined' && !navigator.onLine ? readOfflineSession() : null;
+          !desktop && typeof navigator !== 'undefined' && !navigator.onLine
+            ? readOfflineSession()
+            : null;
         applySession(cached);
       }
     } finally {
@@ -113,6 +117,7 @@ export function AuthProvider({ children }: { children: ReactNode }): JSX.Element
       password: string,
       organizationCode: OrganizationCode,
     ): Promise<LoginResponse> => {
+      const desktop = isDesktopApp();
       const attemptOffline = async (): Promise<LoginResponse> => {
         markNetworkOffline();
         const check = await verifyOfflineCredential(email, password, organizationCode);
@@ -130,7 +135,7 @@ export function AuthProvider({ children }: { children: ReactNode }): JSX.Element
         );
       };
 
-      if (typeof navigator !== 'undefined' && !navigator.onLine) {
+      if (!desktop && typeof navigator !== 'undefined' && !navigator.onLine) {
         return attemptOffline();
       }
 
@@ -148,8 +153,9 @@ export function AuthProvider({ children }: { children: ReactNode }): JSX.Element
         return result;
       } catch (err) {
         if (
-          err instanceof TypeError ||
-          (err instanceof ApiError && (err.status === 502 || err.status === 503 || err.status === 504))
+          !desktop &&
+          (err instanceof TypeError ||
+            (err instanceof ApiError && (err.status === 502 || err.status === 503 || err.status === 504)))
         ) {
           return attemptOffline();
         }
