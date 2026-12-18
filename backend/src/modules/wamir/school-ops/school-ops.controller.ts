@@ -102,6 +102,21 @@ export class WamirSchoolOpsController {
     return this.opsService.updateInventoryItem(organizationId, id, dto);
   }
 
+  @Get('inventory/assign')
+  listMaterialAssignments(@CurrentOrg() organizationId: string) {
+    return this.opsService.listMaterialAssignments(organizationId);
+  }
+
+  @Post('inventory/assign')
+  @Roles('ADMIN_ESCOLA', 'TESOURARIA', 'DIRECTOR_ESCOLA')
+  @Auditable('WamirMaterialAssignment')
+  assignInventory(
+    @CurrentOrg() organizationId: string,
+    @Body() body: { studentId: string; itemId: string; quantity?: number; notes?: string },
+  ) {
+    return this.opsService.assignInventoryToStudent(organizationId, body);
+  }
+
   @Post('inventory/:id/sell')
   @Roles('ADMIN_ESCOLA', 'TESOURARIA')
   @Auditable('WamirInventoryItem')

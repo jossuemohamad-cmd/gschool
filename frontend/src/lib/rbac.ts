@@ -146,8 +146,13 @@ export function getUserPermissions(user: UserSession): UserPermissions {
   const allowedNavIds = new Set<string>(['dashboard']);
 
   if (orgCode === 'WAMIR') {
-    if (effectivePerms.has('wamir:students')) allowedNavIds.add('students');
+    if (effectivePerms.has('wamir:students')) {
+      allowedNavIds.add('enrollments');
+      allowedNavIds.add('students');
+    }
     if (effectivePerms.has('wamir:courses')) allowedNavIds.add('courses');
+    if (effectivePerms.has('wamir:trainers')) allowedNavIds.add('hr');
+    if (effectivePerms.has('wamir:inventory')) allowedNavIds.add('inventory');
     if (effectivePerms.has('wamir:tuition') || effectivePerms.has('wamir:exempt_tuition')) {
       allowedNavIds.add('tuition');
     }
@@ -155,11 +160,12 @@ export function getUserPermissions(user: UserSession): UserPermissions {
       allowedNavIds.add('treasury');
     }
     if (
-      effectivePerms.has('wamir:attendance') ||
-      effectivePerms.has('wamir:trainers') ||
-      effectivePerms.has('wamir:inventory')
+      user.isHoldingAdmin ||
+      effectivePerms.has('wamir:treasury') ||
+      effectivePerms.has('wamir:tuition') ||
+      effectivePerms.has('wamir:students')
     ) {
-      allowedNavIds.add('school-ops');
+      allowedNavIds.add('reports');
     }
     if (user.isHoldingAdmin) {
       allowedNavIds.add('users');

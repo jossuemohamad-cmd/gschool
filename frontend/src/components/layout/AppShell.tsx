@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import {
   Bell,
@@ -8,6 +8,7 @@ import {
   PanelLeftOpen,
   RefreshCw,
   ShieldCheck,
+  Wifi,
   WifiOff,
   X,
 } from 'lucide-react';
@@ -18,6 +19,10 @@ import {
   type OfflineSyncState,
 } from '../../lib/offlineSync';
 import { getUserPermissions } from '../../lib/rbac';
+import { getInitials } from '../../utils/formatters';
+import { ConfirmModal } from '../ui/ConfirmModal';
+import { Modal } from '../ui/Modal';
+import { Button } from '../ui/Button';
 import type { UserSession } from '../../types/common';
 
 export interface NavItem {
@@ -58,9 +63,22 @@ export function AppShell({
 }: AppShellProps): JSX.Element {
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
+  const [logoutConfirmOpen, setLogoutConfirmOpen] = useState(false);
+  const [networkPopup, setNetworkPopup] = useState<'offline' | 'online' | null>(null);
   const [syncState, setSyncState] = useState<OfflineSyncState>(() => getOfflineSyncState());
+  const prevOnlineRef = useRef<boolean>(syncState.online);
 
-  useEffect(() => subscribeOfflineSync(setSyncState), []);
+  useEffect(() => {
+    return subscribeOfflineSync((next) => {
+      setSyncState(next);
+      if (prevOnlineRef.current && !next.online) {
+        setNetworkPopup('offline');
+      } else if (!prevOnlineRef.current && next.online) {
+        setNetworkPopup('online');
+      }
+      prevOnlineRef.current = next.online;
+    });
+  }, []);
 
   const groupedItems = navItems.reduce<Record<string, NavItem[]>>((acc, item) => {
     const group = item.group ?? 'Geral';
@@ -78,9 +96,9 @@ export function AppShell({
     const isCollapsed = !isMobileDrawer && collapsed;
 
     return (
-      <div className="flex flex-col h-full bg-white text-slate-800">
+      <div className="flex flex-col h-full bg-slate-200/80 text-slate-800">
         <div
-          className={`border-b border-slate-200 border-t-4 ${
+          className={`border-b border-slate-300 border-t-4 ${
             isWamir ? 'border-t-[#1A2942]' : 'border-t-[#1580C7]'
           } ${isCollapsed ? 'py-3 px-1.5' : 'p-4'}`}
         >
@@ -157,9 +175,9 @@ export function AppShell({
                         } py-2 rounded-md text-sm font-medium transition-colors ${
                           isActive
                             ? isWamir
-                              ? 'bg-[#1A2942]/10 text-[#1A2942] font-semibold border-l-2 border-[#B59449]'
-                              : 'bg-[#1580C7]/10 text-[#0B5E7D] font-semibold border-l-2 border-[#1580C7]'
-                            : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+                              ? 'bg-white text-[#1A2942] font-semibold border-l-4 border-[#1A2942] shadow-sm'
+                              : 'bg-white text-[#0B5E7D] font-semibold border-l-4 border-[#1580C7] shadow-sm'
+                            : 'text-slate-700 hover:bg-slate-300/60 hover:text-slate-900'
                         }`}
                       >
                         <span className="shrink-0">{item.icon}</span>
@@ -177,10 +195,10 @@ export function AppShell({
   };
 
   return (
-    <div className="min-h-screen flex bg-slate-50">
+    <div className="min-h-screen flex bg-white">
       {/* Desktop Sidebar */}
       <aside
-        className={`hidden md:block shrink-0 border-r border-slate-200 transition-all duration-200 ${
+        className={`hidden md:block shrink-0 border-r border-slate-300 bg-slate-200/80 transition-all duration-200 ${
           collapsed ? 'w-14' : 'w-64'
         }`}
       >
@@ -202,8 +220,8 @@ export function AppShell({
       ) : null}
 
       {/* Main Column */}
-      <div className="flex-1 flex flex-col min-w-0">
-        <header className="h-16 bg-white border-b border-slate-200 px-4 md:px-6 flex items-center justify-between gap-4 sticky top-0 z-30">
+      <div className="flex-1 flex flex-col min-w-0 bg-white">
+        <header className="h-16 bg-slate-200/80 border-b border-slate-300 px-4 md:px-6 flex items-center justify-between gap-4 sticky top-0 z-30">
           <div className="flex items-center gap-3 min-w-0">
             <button
               type="button"
@@ -294,17 +312,22 @@ export function AppShell({
               ) : null}
             </button>
 
-            <div className="hidden sm:flex flex-col items-end border-l border-slate-200 pl-3">
-              <span className="text-sm font-medium text-slate-800">{user.name}</span>
-              <span className="text-[11px] text-slate-500">
-                {getUserPermissions(user).roleLabel}
-              </span>
+            <div className="hidden sm:flex items-center gap-2.5 border-l border-slate-300 pl-3">
+              <div className="w-8 h-8 rounded-full bg-[#1A2942] text-white text-xs font-bold flex items-center justify-center shrink-0">
+                {getInitials(user.name)}
+              </div>
+              <div className="flex flex-col items-start">
+                <span className="text-sm font-semibold text-slate-900 leading-tight">{user.name}</span>
+                <span className="text-[11px] text-slate-600 leading-tight">
+                  {getUserPermissions(user).roleLabel}
+                </span>
+              </div>
             </div>
 
             <button
               type="button"
-              onClick={onLogout}
-              className="inline-flex items-center gap-1.5 px-3 h-9 rounded-md border border-slate-300 bg-white hover:bg-slate-50 text-xs font-medium text-slate-700"
+              onClick={() => setLogoutConfirmOpen(true)}
+              className="inline-flex items-center gap-1.5 px-3 h-9 rounded-md bg-red-600 hover:bg-red-700 text-white text-xs font-semibold transition-colors"
               title="Terminar Sessão"
             >
               <LogOut className="w-4 h-4" strokeWidth={1.75} />
@@ -313,10 +336,52 @@ export function AppShell({
           </div>
         </header>
 
-        <main className="flex-1 p-4 md:p-6">
+        <main className="flex-1 p-5 md:p-6 bg-white">
           <div className="w-full">{children}</div>
         </main>
       </div>
+
+      <ConfirmModal
+        open={logoutConfirmOpen}
+        onClose={() => setLogoutConfirmOpen(false)}
+        onConfirm={() => {
+          setLogoutConfirmOpen(false);
+          onLogout();
+        }}
+        title="Terminar Sessão"
+        message="Tem a certeza que pretende sair do sistema?"
+        confirmLabel="Sair"
+        variant="danger"
+      />
+
+      <Modal
+        open={networkPopup !== null}
+        onClose={() => setNetworkPopup(null)}
+        title={networkPopup === 'offline' ? 'Ligação à Internet Perdida' : 'Ligação à Internet Restabelecida'}
+        maxWidthClass="max-w-md"
+      >
+        <div className="space-y-4">
+          <div className="flex items-start gap-3">
+            <div
+              className={`w-10 h-10 rounded-full flex items-center justify-center shrink-0 ${
+                networkPopup === 'offline' ? 'bg-amber-100 text-amber-700' : 'bg-emerald-100 text-emerald-700'
+              }`}
+            >
+              {networkPopup === 'offline' ? <WifiOff className="w-5 h-5" /> : <Wifi className="w-5 h-5" />}
+            </div>
+            <p className="text-sm text-slate-700 leading-relaxed">
+              {networkPopup === 'offline'
+                ? 'A ligação à internet caiu. Pode continuar a trabalhar normalmente — os registos são guardados no banco local e serão sincronizados automaticamente quando a internet voltar.'
+                : 'A ligação à internet foi restabelecida com sucesso. O sistema está a sincronizar os dados pendentes com o servidor.'}
+            </p>
+          </div>
+          <div className="flex justify-end">
+            <Button variant="success" onClick={() => setNetworkPopup(null)}>
+              Continuar
+            </Button>
+          </div>
+        </div>
+      </Modal>
     </div>
   );
 }

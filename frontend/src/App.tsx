@@ -52,7 +52,10 @@ import { ReiTendersPage } from './modules/rei-seguranca/ReiTendersPage';
 import { ReiTrainingArchivePage } from './modules/rei-seguranca/ReiTrainingArchivePage';
 import { WamirCoursesClassesPage } from './modules/wamir/WamirCoursesClassesPage';
 import { WamirDashboardPage } from './modules/wamir/WamirDashboardPage';
-import { WamirSchoolOpsPage } from './modules/wamir/WamirSchoolOpsPage';
+import { WamirEnrollmentsPage } from './modules/wamir/WamirEnrollmentsPage';
+import { WamirHrPage } from './modules/wamir/WamirHrPage';
+import { WamirInventoryPage } from './modules/wamir/WamirInventoryPage';
+import { WamirReportsPage } from './modules/wamir/WamirReportsPage';
 import { WamirStudentsPage } from './modules/wamir/WamirStudentsPage';
 import { WamirTreasuryPage } from './modules/wamir/WamirTreasuryPage';
 import { WamirTuitionPage } from './modules/wamir/WamirTuitionPage';
@@ -186,22 +189,34 @@ function AuthenticatedWorkspace(): JSX.Element {
       icon: <LayoutDashboard className="w-4 h-4" strokeWidth={1.75} />,
     },
     {
+      id: 'enrollments',
+      label: 'Inscrições',
+      group: 'Académico',
+      icon: <ClipboardCheck className="w-4 h-4" strokeWidth={1.75} />,
+    },
+    {
       id: 'students',
-      label: 'Alunos & Inscrições',
-      group: 'Gestão Académica',
+      label: 'Alunos',
+      group: 'Académico',
       icon: <GraduationCap className="w-4 h-4" strokeWidth={1.75} />,
     },
     {
       id: 'courses',
       label: 'Cursos & Turmas',
-      group: 'Gestão Académica',
+      group: 'Académico',
       icon: <BookOpen className="w-4 h-4" strokeWidth={1.75} />,
     },
     {
-      id: 'school-ops',
-      label: 'Operação Escolar',
-      group: 'Gestão Académica',
-      icon: <ClipboardCheck className="w-4 h-4" strokeWidth={1.75} />,
+      id: 'hr',
+      label: 'RH',
+      group: 'Gestão Interna',
+      icon: <Users className="w-4 h-4" strokeWidth={1.75} />,
+    },
+    {
+      id: 'inventory',
+      label: 'Material & Stock',
+      group: 'Gestão Interna',
+      icon: <Package className="w-4 h-4" strokeWidth={1.75} />,
     },
     {
       id: 'tuition',
@@ -211,9 +226,15 @@ function AuthenticatedWorkspace(): JSX.Element {
     },
     {
       id: 'treasury',
-      label: 'Caixa & Relatórios',
+      label: 'Fluxo de Caixa',
       group: 'Financeiro',
       icon: <Wallet className="w-4 h-4" strokeWidth={1.75} />,
+    },
+    {
+      id: 'reports',
+      label: 'Relatórios',
+      group: 'Financeiro',
+      icon: <FileText className="w-4 h-4" strokeWidth={1.75} />,
     },
     ...adminNav,
   ];
@@ -295,11 +316,14 @@ function AuthenticatedWorkspace(): JSX.Element {
     }
 
     if (activeOrgCode === 'WAMIR') {
-      if (activeItem.id === 'courses') return <WamirCoursesClassesPage />;
+      if (activeItem.id === 'enrollments') return <WamirEnrollmentsPage />;
       if (activeItem.id === 'students') return <WamirStudentsPage />;
+      if (activeItem.id === 'courses') return <WamirCoursesClassesPage />;
+      if (activeItem.id === 'hr') return <WamirHrPage />;
+      if (activeItem.id === 'inventory') return <WamirInventoryPage />;
       if (activeItem.id === 'tuition') return <WamirTuitionPage />;
       if (activeItem.id === 'treasury') return <WamirTreasuryPage />;
-      if (activeItem.id === 'school-ops') return <WamirSchoolOpsPage />;
+      if (activeItem.id === 'reports') return <WamirReportsPage />;
       return <WamirDashboardPage onNavigate={setActiveNavId} />;
     }
 

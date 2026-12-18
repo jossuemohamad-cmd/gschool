@@ -4,16 +4,18 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Award, CreditCard, FileText, History, Pencil, Plus, Users } from 'lucide-react';
 import { Badge } from '../../components/ui/Badge';
 import { Button } from '../../components/ui/Button';
+import { ConfirmModal } from '../../components/ui/ConfirmModal';
 import { DataTable, type ColumnDef } from '../../components/ui/DataTable';
 import { FileUploadPreview } from '../../components/ui/FileUploadPreview';
 import { Input } from '../../components/ui/Input';
 import { Modal } from '../../components/ui/Modal';
 import { ApiError, apiFetch, downloadAuthenticatedFile, uploadStorageFile } from '../../lib/api';
-import { formatCurrencyMT, formatDateMZ } from '../../utils/formatters';
+import { formatCurrencyMT, formatDateMZ, formatDateTimeMZ } from '../../utils/formatters';
 import type {
   WamirClassItem,
   WamirCourseItem,
   WamirDocumentType,
+  WamirStudentExtraItem,
   WamirStudentItem,
   WamirTransactionItem,
   WamirTuitionItem,
@@ -44,6 +46,12 @@ export function WamirStudentsPage(): JSX.Element {
   const [search, setSearch] = useState('');
   const [filterCourseId, setFilterCourseId] = useState('');
   const [filterClassId, setFilterClassId] = useState('');
+  const [filterDate, setFilterDate] = useState('');
+  const [confirmUpdateOpen, setConfirmUpdateOpen] = useState(false);
+  const [extraType, setExtraType] = useState<'ESTAGIO' | 'CARGA_HORARIA' | 'CERTIFICADO' | 'NOTA'>('NOTA');
+  const [extraTitle, setExtraTitle] = useState('');
+  const [extraDetails, setExtraDetails] = useState('');
+  const [extraValue, setExtraValue] = useState('');
   const [modalOpen, setModalOpen] = useState(false);
   const [editingStudent, setEditingStudent] = useState<WamirStudentItem | null>(null);
   const [editFullName, setEditFullName] = useState('');
@@ -186,6 +194,31 @@ export function WamirStudentsPage(): JSX.Element {
     },
   });
 
+  const { data: studentExtras = [] } = useQuery({
+    queryKey: ['wamir', 'student-extras', historyStudent?.id],
+    queryFn: () => apiFetch<WamirStudentExtraItem[]>(`/wamir/students/${historyStudent!.id}/extras`),
+    enabled: Boolean(historyStudent),
+  });
+
+  const addExtraMutation = useMutation({
+    mutationFn: () =>
+      apiFetch(`/wamir/students/${historyStudent!.id}/extras`, {
+        method: 'POST',
+        body: JSON.stringify({
+          recordType: extraType,
+          title: extraTitle,
+          details: extraDetails || undefined,
+          numericValue: extraValue ? Number.parseFloat(extraValue) : undefined,
+        }),
+      }),
+    onSuccess: () => {
+      setExtraTitle('');
+      setExtraDetails('');
+      setExtraValue('');
+      void queryClient.invalidateQueries({ queryKey: ['wamir', 'student-extras', historyStudent?.id] });
+    },
+  });
+
   const guardianStatementMutation = useMutation({
     mutationFn: (q: string) =>
       apiFetch<GuardianStatementResponse>(
@@ -310,6 +343,13 @@ export function WamirStudentsPage(): JSX.Element {
         </p>
         <div className="flex flex-wrap items-center gap-2">
           <Button
+            variant="primary"
+            onClick={() => void downloadAuthenticatedFile('/wamir/students/cards/batch')}
+          >
+            <CreditCard className="w-4 h-4" strokeWidth={1.75} />
+            <span>Crachás (10 / A4)</span>
+          </Button>
+          <Button
             variant="secondary"
             onClick={() => {
               setGuardianModalOpen(true);
@@ -336,13 +376,20 @@ export function WamirStudentsPage(): JSX.Element {
 
       <DataTable
         columns={columns}
-        data={students}
+        data={students.filter((s) => !filterDate || !s.createdAt || s.createdAt.startsWith(filterDate))}
         keyExtractor={(s) => s.id}
         searchValue={search}
         onSearchChange={setSearch}
         searchPlaceholder="Pesquisar por aluno, código ou encarregado..."
         filters={
           <div className="flex flex-wrap items-center gap-2">
+            <input
+              type="date"
+              value={filterDate}
+              onChange={(e) => setFilterDate(e.target.value)}
+              className="h-10 px-3 rounded-md border border-slate-300 bg-white text-sm text-slate-800"
+              title="Filtrar por data de registo"
+            />
             <select
               value={filterCourseId}
               onChange={(e) => {
@@ -631,6 +678,75 @@ export function WamirStudentsPage(): JSX.Element {
               )}
             </div>
 
+            <div>
+              <h4 className="text-xs font-semibold uppercase tracking-wider text-slate-500 mb-2">
+                Estágios, Carga Horária, Certificados &amp; Notas ({studentExtras.length})
+              </h4>
+              <div className="border border-slate-200 rounded-md p-3 space-y-2 bg-slate-50 mb-2">
+                <div className="grid grid-cols-1 sm:grid-cols-4 gap-2">
+                  <select
+                    value={extraType}
+                    onChange={(e) => setExtraType(e.target.value as 'ESTAGIO' | 'CARGA_HORARIA' | 'CERTIFICADO' | 'NOTA')}
+                    className="h-9 px-2 rounded border border-slate-300 bg-white text-xs"
+                  >
+                    <option value="NOTA">Nota / Avaliação</option>
+                    <option value="CARGA_HORARIA">Carga Horária</option>
+                    <option value="ESTAGIO">Estágio</option>
+                    <option value="CERTIFICADO">Certificado</option>
+                  </select>
+                  <input
+                    type="text"
+                    value={extraTitle}
+                    onChange={(e) => setExtraTitle(e.target.value)}
+                    placeholder="Título / Disciplina"
+                    className="h-9 px-2 rounded border border-slate-300 bg-white text-xs"
+                  />
+                  <input
+                    type="number"
+                    step="0.1"
+                    value={extraValue}
+                    onChange={(e) => setExtraValue(e.target.value)}
+                    placeholder="Valor (Nota/Horas)"
+                    className="h-9 px-2 rounded border border-slate-300 bg-white text-xs"
+                  />
+                  <Button
+                    variant="success"
+                    className="h-9 text-xs"
+                    disabled={!extraTitle.trim() || addExtraMutation.isPending}
+                    onClick={() => addExtraMutation.mutate()}
+                  >
+                    Adicionar Registo
+                  </Button>
+                </div>
+                <input
+                  type="text"
+                  value={extraDetails}
+                  onChange={(e) => setExtraDetails(e.target.value)}
+                  placeholder="Observações / Local de estágio (opcional)"
+                  className="w-full h-8 px-2 rounded border border-slate-300 bg-white text-xs"
+                />
+              </div>
+              {studentExtras.length > 0 ? (
+                <div className="border border-slate-200 rounded-md divide-y divide-slate-200 mb-3">
+                  {studentExtras.map((ex) => (
+                    <div key={ex.id} className="px-3 py-2 flex items-center justify-between text-xs">
+                      <div>
+                        <Badge variant="neutral">{ex.recordType}</Badge>{' '}
+                        <span className="font-medium text-slate-900">{ex.title}</span>
+                        {ex.details ? <span className="text-slate-500"> — {ex.details}</span> : null}
+                      </div>
+                      <div className="flex items-center gap-2 text-slate-600">
+                        {ex.numericValue !== null && ex.numericValue !== undefined ? (
+                          <span className="font-semibold text-slate-900">{ex.numericValue}</span>
+                        ) : null}
+                        <span>{formatDateTimeMZ(ex.recordedAt)}</span>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              ) : null}
+            </div>
+
             <div className="flex justify-end">
               <Button variant="secondary" onClick={() => setHistoryStudent(null)}>Fechar</Button>
             </div>
@@ -646,7 +762,7 @@ export function WamirStudentsPage(): JSX.Element {
         <form
           onSubmit={(e) => {
             e.preventDefault();
-            updateMutation.mutate();
+            setConfirmUpdateOpen(true);
           }}
           className="space-y-4"
         >
@@ -700,11 +816,25 @@ export function WamirStudentsPage(): JSX.Element {
             />
           </div>
           <div className="flex justify-end gap-2">
-            <Button variant="secondary" onClick={() => setEditingStudent(null)}>Cancelar</Button>
-            <Button type="submit" disabled={updateMutation.isPending}>Guardar Alterações</Button>
+            <Button variant="danger" onClick={() => setEditingStudent(null)}>Cancelar</Button>
+            <Button variant="success" type="submit" disabled={updateMutation.isPending}>Guardar Alterações</Button>
           </div>
         </form>
       </Modal>
+
+      <ConfirmModal
+        open={confirmUpdateOpen}
+        onClose={() => setConfirmUpdateOpen(false)}
+        onConfirm={() => {
+          setConfirmUpdateOpen(false);
+          updateMutation.mutate();
+        }}
+        title="Confirmar Actualização do Aluno"
+        message={`Confirma a actualização dos dados de ${editFullName}?`}
+        confirmLabel="Actualizar"
+        variant="primary"
+        loading={updateMutation.isPending}
+      />
 
       <Modal
         open={Boolean(docsStudent)}

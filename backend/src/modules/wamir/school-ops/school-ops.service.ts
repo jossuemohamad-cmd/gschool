@@ -138,9 +138,19 @@ export class WamirSchoolOpsService {
         organizationId,
         trainerCode,
         fullName: dto.fullName.trim(),
+        roleTitle: dto.roleTitle?.trim() || 'Formador',
+        docType: dto.docType ?? null,
+        docNumber: dto.docNumber?.trim() || null,
+        idDocumentUrl: dto.idDocumentUrl?.trim() || null,
+        photoUrl: dto.photoUrl?.trim() || null,
         phone: dto.phone.trim(),
+        province: dto.province?.trim() || null,
+        city: dto.city?.trim() || null,
+        neighborhood: dto.neighborhood?.trim() || null,
         email: dto.email?.trim() || null,
-        specialty: dto.specialty.trim(),
+        academicLevel: dto.academicLevel?.trim() || 'Médio',
+        specialty: dto.specialty?.trim() || 'Geral',
+        salaryType: dto.salaryType === 'HOURLY' ? 'HOURLY' : 'FIXED',
         monthlyFee: new Prisma.Decimal(dto.monthlyFee),
       },
       include: { _count: { select: { classes: true } } },
@@ -225,6 +235,55 @@ export class WamirSchoolOpsService {
         stockQty: dto.stockQty,
         minStock: dto.minStock ?? 5,
       },
+    });
+  }
+
+  async listMaterialAssignments(organizationId: string) {
+    return this.prisma.wamirMaterialAssignment.findMany({
+      where: { organizationId },
+      orderBy: { assignedAt: 'desc' },
+      include: {
+        student: { select: { id: true, studentCode: true, fullName: true } },
+        item: { select: { id: true, sku: true, name: true, category: true } },
+      },
+    });
+  }
+
+  async assignInventoryToStudent(
+    organizationId: string,
+    input: { studentId: string; itemId: string; quantity?: number; notes?: string },
+  ) {
+    const qty = Math.max(1, input.quantity ?? 1);
+    const item = await this.prisma.wamirInventoryItem.findFirst({
+      where: { id: input.itemId, organizationId },
+    });
+    if (!item) throw new NotFoundException('Artigo de inventário não encontrado.');
+    if (item.stockQty < qty) {
+      throw new BadRequestException(`Stock insuficiente (${item.stockQty} disponíveis).`);
+    }
+    const student = await this.prisma.wamirStudent.findFirst({
+      where: { id: input.studentId, organizationId },
+    });
+    if (!student) throw new NotFoundException('Aluno não encontrado.');
+
+    return this.prisma.$transaction(async (tx) => {
+      await tx.wamirInventoryItem.update({
+        where: { id: item.id },
+        data: { stockQty: { decrement: qty } },
+      });
+      return tx.wamirMaterialAssignment.create({
+        data: {
+          organizationId,
+          studentId: student.id,
+          itemId: item.id,
+          quantity: qty,
+          notes: input.notes?.trim() || null,
+        },
+        include: {
+          student: { select: { id: true, studentCode: true, fullName: true } },
+          item: { select: { id: true, sku: true, name: true, category: true } },
+        },
+      });
     });
   }
 

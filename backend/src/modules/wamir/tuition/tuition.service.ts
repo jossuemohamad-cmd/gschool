@@ -112,11 +112,59 @@ export class WamirTuitionService {
     return { created };
   }
 
+  async getSettings(organizationId: string) {
+    const existing = await this.prisma.wamirSettings.findUnique({
+      where: { organizationId },
+    });
+    if (existing) return existing;
+    return this.prisma.wamirSettings.create({
+      data: {
+        organizationId,
+        defaultFinePercent: new Prisma.Decimal(10),
+        alertDaysBeforeDue: 5,
+        fineDaysAfterDue: 5,
+        customStaffRoles: ['Secretaria', 'Contabilista', 'Segurança', 'Limpeza'],
+        tuitionCategories: ['Propina Mensal', 'Taxa de Inscrição', 'Estágio', 'Certificado', 'Material Didático'],
+      },
+    });
+  }
+
+  async updateSettings(
+    organizationId: string,
+    input: {
+      defaultFinePercent?: number;
+      alertDaysBeforeDue?: number;
+      fineDaysAfterDue?: number;
+      customStaffRoles?: string[];
+      tuitionCategories?: string[];
+    },
+  ) {
+    const current = await this.getSettings(organizationId);
+    return this.prisma.wamirSettings.update({
+      where: { id: current.id },
+      data: {
+        defaultFinePercent:
+          input.defaultFinePercent !== undefined
+            ? new Prisma.Decimal(input.defaultFinePercent)
+            : undefined,
+        alertDaysBeforeDue: input.alertDaysBeforeDue,
+        fineDaysAfterDue: input.fineDaysAfterDue,
+        customStaffRoles: input.customStaffRoles as Prisma.InputJsonValue | undefined,
+        tuitionCategories: input.tuitionCategories as Prisma.InputJsonValue | undefined,
+      },
+    });
+  }
+
   async applyOverdueFines(
     organizationId: string,
-    finePercent = 10,
+    finePercent?: number,
   ): Promise<{ updated: number }> {
+    const settings = await this.getSettings(organizationId);
+    const effectivePct = finePercent ?? Number(settings.defaultFinePercent);
+    const graceDays = settings.fineDaysAfterDue ?? 5;
     const now = new Date();
+    const fineThreshold = new Date(now.getTime() - graceDays * 24 * 60 * 60 * 1000);
+
     const candidates = await this.prisma.wamirTuition.findMany({
       where: {
         organizationId,
@@ -126,13 +174,14 @@ export class WamirTuitionService {
     });
 
     let updated = 0;
-    const pct = new Prisma.Decimal(finePercent);
+    const pct = new Prisma.Decimal(effectivePct);
 
     for (const t of candidates) {
       const currentFine = new Prisma.Decimal(t.fineAmount);
       const baseNet = new Prisma.Decimal(t.amount).sub(t.discountAmount);
+      const pastGrace = t.dueDate <= fineThreshold;
       const computedFine =
-        currentFine.gt(0) || baseNet.lte(0)
+        !pastGrace || currentFine.gt(0) || baseNet.lte(0)
           ? currentFine
           : baseNet.mul(pct).div(100).toDecimalPlaces(2);
 

@@ -66,7 +66,7 @@ export function DataTable<T>({
           {(onExportPdf || onExportExcel) && (
             <div className="flex items-center gap-2">
               {onExportPdf ? (
-                <Button variant="secondary" onClick={onExportPdf}>
+                <Button variant="primary" onClick={onExportPdf}>
                   <FileText className="w-4 h-4" strokeWidth={1.75} />
                   <span>Exportar PDF</span>
                 </Button>
@@ -83,13 +83,13 @@ export function DataTable<T>({
       )}
 
       <div className="overflow-x-auto">
-        <table className="w-full text-left border-collapse">
-          <thead className="bg-slate-100 text-slate-600 text-xs font-semibold uppercase">
+        <table className="w-full text-left border-collapse border border-slate-300">
+          <thead className="bg-slate-200/90 text-slate-800 text-xs font-semibold uppercase">
             <tr>
               {columns.map((col) => (
                 <th
                   key={col.key}
-                  className={`px-4 py-3 whitespace-nowrap ${
+                  className={`px-4 py-3 whitespace-nowrap border border-slate-300 ${
                     col.align === 'right'
                       ? 'text-right'
                       : col.align === 'center'
@@ -107,7 +107,7 @@ export function DataTable<T>({
               <tr>
                 <td
                   colSpan={columns.length}
-                  className="px-4 py-8 text-center text-sm text-slate-500"
+                  className="px-4 py-8 text-center text-sm text-slate-500 border border-slate-300"
                 >
                   {emptyMessage}
                 </td>
@@ -116,12 +116,12 @@ export function DataTable<T>({
               data.map((row) => (
                 <tr
                   key={keyExtractor(row)}
-                  className="border-b border-slate-200 last:border-b-0 hover:bg-slate-50 text-sm text-slate-800"
+                  className="hover:bg-slate-50 text-sm text-slate-800"
                 >
                   {columns.map((col) => (
                     <td
                       key={col.key}
-                      className={`px-4 py-3 ${
+                      className={`px-4 py-3 border border-slate-300 ${
                         col.align === 'right'
                           ? 'text-right tabular-nums whitespace-nowrap'
                           : col.align === 'center'

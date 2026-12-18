@@ -49,6 +49,9 @@ model Organization {
   wamirAttendances        WamirAttendance[]
   wamirTrainers           WamirTrainer[]
   wamirInventoryItems     WamirInventoryItem[]
+  wamirSettings           WamirSettings?
+  wamirMaterialAssignments WamirMaterialAssignment[]
+  wamirStudentExtras      WamirStudentExtra[]
   reiBranches             ReiBranch[]
   reiEmployees            ReiEmployee[]
   reiClients              ReiClient[]
@@ -177,6 +180,7 @@ model Alert {
 enum WamirDocumentType {
   BI
   CEDULA
+  PASSPORT_DIRE
 }
 
 enum WamirStudentStatus {
@@ -222,6 +226,8 @@ model WamirCourse {
   name              String
   monthlyTuitionFee Decimal  @map("monthly_tuition_fee") @db.Decimal(15, 2)
   durationMonths    Int?     @map("duration_months")
+  defaultTrainerId  String?  @map("default_trainer_id")
+  defaultClassId    String?  @map("default_class_id")
   active            Boolean  @default(true)
   createdAt         DateTime @default(now()) @map("created_at")
 
@@ -239,8 +245,11 @@ model WamirClass {
   courseId          String   @map("course_id")
   trainerId         String?  @map("trainer_id")
   name              String
+  roomNumber        String?  @map("room_number")
+  floor             String?
   shift             String?
   academicYear      Int      @map("academic_year")
+  maxStudents       Int?     @map("max_students")
   monthlyTuitionFee Decimal  @map("monthly_tuition_fee") @db.Decimal(15, 2)
   createdAt         DateTime @default(now()) @map("created_at")
 
@@ -256,30 +265,43 @@ model WamirClass {
 }
 
 model WamirStudent {
-  id                String             @id @default(uuid())
-  organizationId    String             @map("organization_id")
-  studentCode       String             @map("student_code")
-  fullName          String             @map("full_name")
-  birthDate         DateTime           @map("birth_date")
-  idDocumentType    WamirDocumentType  @map("id_document_type")
-  idDocumentNumber  String             @map("id_document_number")
-  idDocumentUrl     String             @map("id_document_url")
-  photoUrl          String             @map("photo_url")
-  guardianName      String             @map("guardian_name")
-  guardianPhone     String             @map("guardian_phone")
-  guardianEmail     String?            @map("guardian_email")
-  classId           String             @map("class_id")
-  enrollmentFeePaid Boolean            @default(false) @map("enrollment_fee_paid")
-  discountPercent   Decimal            @default(0) @map("discount_percent") @db.Decimal(5, 2)
-  discountReason    String?            @map("discount_reason")
-  status            WamirStudentStatus @default(ACTIVE)
-  createdAt         DateTime           @default(now()) @map("created_at")
+  id                    String             @id @default(uuid())
+  organizationId        String             @map("organization_id")
+  studentCode           String             @map("student_code")
+  fullName              String             @map("full_name")
+  birthDate             DateTime           @map("birth_date")
+  idDocumentType        WamirDocumentType  @map("id_document_type")
+  idDocumentNumber      String             @map("id_document_number")
+  idDocumentUrl         String             @map("id_document_url")
+  photoUrl              String             @map("photo_url")
+  phone                 String?
+  province              String?
+  city                  String?
+  neighborhood          String?
+  email                 String?
+  academicLevel         String?            @map("academic_level")
+  guardianName          String             @map("guardian_name")
+  guardianDocType       WamirDocumentType? @map("guardian_doc_type")
+  guardianDocNumber     String?            @map("guardian_doc_number")
+  guardianPhone         String             @map("guardian_phone")
+  guardianEmail         String?            @map("guardian_email")
+  classId               String             @map("class_id")
+  enrollmentSource      String             @default("INTERNAL") @map("enrollment_source")
+  paymentMethod         String?            @map("payment_method")
+  enrollmentFeePaid     Boolean            @default(false) @map("enrollment_fee_paid")
+  activationConfirmedAt DateTime?          @map("activation_confirmed_at")
+  discountPercent       Decimal            @default(0) @map("discount_percent") @db.Decimal(5, 2)
+  discountReason        String?            @map("discount_reason")
+  status                WamirStudentStatus @default(ACTIVE)
+  createdAt             DateTime           @default(now()) @map("created_at")
 
-  organization Organization       @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-  schoolClass  WamirClass         @relation(fields: [classId], references: [id])
-  tuitions     WamirTuition[]
-  transactions WamirTransaction[]
-  attendances  WamirAttendance[]
+  organization        Organization              @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  schoolClass         WamirClass                @relation(fields: [classId], references: [id])
+  tuitions            WamirTuition[]
+  transactions        WamirTransaction[]
+  attendances         WamirAttendance[]
+  materialAssignments WamirMaterialAssignment[]
+  extras              WamirStudentExtra[]
 
   @@unique([organizationId, studentCode])
   @@index([organizationId])
@@ -374,16 +396,26 @@ model WamirAttendance {
 }
 
 model WamirTrainer {
-  id             String   @id @default(uuid())
-  organizationId String   @map("organization_id")
-  trainerCode    String   @map("trainer_code")
-  fullName       String   @map("full_name")
-  phone          String
-  email          String?
-  specialty      String
-  monthlyFee     Decimal  @map("monthly_fee") @db.Decimal(15, 2)
-  active         Boolean  @default(true)
-  createdAt      DateTime @default(now()) @map("created_at")
+  id            String             @id @default(uuid())
+  organizationId String            @map("organization_id")
+  trainerCode   String             @map("trainer_code")
+  fullName      String             @map("full_name")
+  roleTitle     String             @default("Formador") @map("role_title")
+  docType       WamirDocumentType? @map("doc_type")
+  docNumber     String?            @map("doc_number")
+  idDocumentUrl String?            @map("id_document_url")
+  photoUrl      String?            @map("photo_url")
+  phone         String
+  province      String?
+  city          String?
+  neighborhood  String?
+  email         String?
+  academicLevel String?            @map("academic_level")
+  specialty     String
+  salaryType    String             @default("FIXED") @map("salary_type")
+  monthlyFee    Decimal            @map("monthly_fee") @db.Decimal(15, 2)
+  active        Boolean            @default(true)
+  createdAt     DateTime           @default(now()) @map("created_at")
 
   organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   classes      WamirClass[]
@@ -405,11 +437,61 @@ model WamirInventoryItem {
   active         Boolean  @default(true)
   createdAt      DateTime @default(now()) @map("created_at")
 
-  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  organization        Organization              @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  materialAssignments WamirMaterialAssignment[]
 
   @@unique([organizationId, sku])
   @@index([organizationId])
   @@map("wamir_inventory_items")
+}
+
+model WamirSettings {
+  id                 String   @id @default(uuid())
+  organizationId     String   @unique @map("organization_id")
+  defaultFinePercent Decimal  @default(10) @map("default_fine_percent") @db.Decimal(5, 2)
+  alertDaysBeforeDue Int      @default(5) @map("alert_days_before_due")
+  fineDaysAfterDue   Int      @default(5) @map("fine_days_after_due")
+  customStaffRoles   Json?    @map("custom_staff_roles")
+  tuitionCategories  Json?    @map("tuition_categories")
+  updatedAt          DateTime @updatedAt @map("updated_at")
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@map("wamir_settings")
+}
+
+model WamirMaterialAssignment {
+  id             String   @id @default(uuid())
+  organizationId String   @map("organization_id")
+  studentId      String   @map("student_id")
+  itemId         String   @map("item_id")
+  quantity       Int      @default(1)
+  notes          String?
+  assignedAt     DateTime @default(now()) @map("assigned_at")
+
+  organization Organization       @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  student      WamirStudent       @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  item         WamirInventoryItem @relation(fields: [itemId], references: [id], onDelete: Restrict)
+
+  @@index([organizationId, studentId])
+  @@map("wamir_material_assignments")
+}
+
+model WamirStudentExtra {
+  id             String   @id @default(uuid())
+  organizationId String   @map("organization_id")
+  studentId      String   @map("student_id")
+  recordType     String   @map("record_type")
+  title          String
+  details        String?
+  numericValue   Decimal? @map("numeric_value") @db.Decimal(8, 2)
+  recordedAt     DateTime @default(now()) @map("recorded_at")
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  student      WamirStudent @relation(fields: [studentId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId, studentId])
+  @@map("wamir_student_extras")
 }
 
 // ============================================================================

@@ -69,6 +69,37 @@ export class WamirStudentsController {
     res.send(buffer);
   }
 
+  @Get('cards/batch')
+  async downloadBatchCards(
+    @CurrentOrg() organizationId: string,
+    @Query('ids') ids: string | undefined,
+    @Res() res: Response,
+  ): Promise<void> {
+    const { buffer, filename } = await this.studentsService.generateBatchBadgesPdf(
+      organizationId,
+      ids,
+    );
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', `inline; filename="${filename}"`);
+    res.send(buffer);
+  }
+
+  @Get(':id/extras')
+  listExtras(@CurrentOrg() organizationId: string, @Param('id') id: string) {
+    return this.studentsService.listStudentExtras(organizationId, id);
+  }
+
+  @Post(':id/extras')
+  @Roles('ADMIN_ESCOLA', 'DIRECTOR_ESCOLA', 'TESOURARIA')
+  @Auditable('WamirStudentExtra')
+  addExtra(
+    @CurrentOrg() organizationId: string,
+    @Param('id') id: string,
+    @Body() body: { recordType: string; title: string; details?: string; numericValue?: number },
+  ) {
+    return this.studentsService.addStudentExtra(organizationId, id, body);
+  }
+
   @Get(':id')
   findOne(@CurrentOrg() organizationId: string, @Param('id') id: string) {
     return this.studentsService.findOne(organizationId, id);
@@ -82,6 +113,36 @@ export class WamirStudentsController {
     @Body() dto: CreateWamirStudentDto,
   ) {
     return this.studentsService.enroll(organizationId, dto);
+  }
+
+  @Post('portal')
+  @Roles('ADMIN_ESCOLA', 'TESOURARIA')
+  @Auditable('WamirStudent')
+  enrollFromPortal(
+    @CurrentOrg() organizationId: string,
+    @Body() dto: CreateWamirStudentDto,
+  ) {
+    return this.studentsService.enroll(organizationId, {
+      ...dto,
+      enrollmentSource: 'PORTAL',
+      payEnrollmentNow: false,
+      payFirstTuitionNow: false,
+    });
+  }
+
+  @Post(':id/confirm-payment')
+  @Roles('ADMIN_ESCOLA', 'TESOURARIA')
+  @Auditable('WamirStudent')
+  confirmPayment(
+    @CurrentOrg() organizationId: string,
+    @Param('id') id: string,
+    @Body() dto: PayEnrollmentDto,
+  ) {
+    return this.studentsService.confirmPaymentAndActivate(
+      organizationId,
+      id,
+      dto.paymentMethod,
+    );
   }
 
   @Post(':id/pay-enrollment')

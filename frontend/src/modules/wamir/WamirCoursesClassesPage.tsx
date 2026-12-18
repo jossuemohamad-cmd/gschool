@@ -4,17 +4,19 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Pencil, Plus } from 'lucide-react';
 import { Badge } from '../../components/ui/Badge';
 import { Button } from '../../components/ui/Button';
+import { ConfirmModal } from '../../components/ui/ConfirmModal';
 import { DataTable, type ColumnDef } from '../../components/ui/DataTable';
 import { Input } from '../../components/ui/Input';
 import { Modal } from '../../components/ui/Modal';
 import { ApiError, apiFetch } from '../../lib/api';
 import { formatCurrencyMT } from '../../utils/formatters';
-import type { WamirClassItem, WamirCourseItem } from './wamir.types';
+import type { WamirClassItem, WamirCourseItem, WamirTrainerItem } from './wamir.types';
 
 export function WamirCoursesClassesPage(): JSX.Element {
   const queryClient = useQueryClient();
   const [activeTab, setActiveTab] = useState<'courses' | 'classes'>('courses');
   const [filterCourseId, setFilterCourseId] = useState('');
+  const [confirmSaveTarget, setConfirmSaveTarget] = useState<'course' | 'class' | null>(null);
 
   // Course modal state
   const [courseModalOpen, setCourseModalOpen] = useState(false);
@@ -22,12 +24,18 @@ export function WamirCoursesClassesPage(): JSX.Element {
   const [courseName, setCourseName] = useState('');
   const [courseFee, setCourseFee] = useState('1550.00');
   const [courseDuration, setCourseDuration] = useState('');
+  const [courseTrainerId, setCourseTrainerId] = useState('');
+  const [courseClassId, setCourseClassId] = useState('');
 
   // Class modal state
   const [classModalOpen, setClassModalOpen] = useState(false);
   const [editingClass, setEditingClass] = useState<WamirClassItem | null>(null);
   const [selectedCourseId, setSelectedCourseId] = useState('');
   const [className, setClassName] = useState('');
+  const [classTrainerId, setClassTrainerId] = useState('');
+  const [roomNumber, setRoomNumber] = useState('');
+  const [floor, setFloor] = useState('');
+  const [maxStudents, setMaxStudents] = useState('');
   const [classShift, setClassShift] = useState('Manhã');
   const [academicYear, setAcademicYear] = useState(String(new Date().getFullYear()));
   const [monthlyFee, setMonthlyFee] = useState('');
@@ -36,6 +44,11 @@ export function WamirCoursesClassesPage(): JSX.Element {
   const { data: courses = [] } = useQuery({
     queryKey: ['wamir', 'courses'],
     queryFn: () => apiFetch<WamirCourseItem[]>('/wamir/courses'),
+  });
+
+  const { data: trainers = [] } = useQuery({
+    queryKey: ['wamir', 'trainers'],
+    queryFn: () => apiFetch<WamirTrainerItem[]>('/wamir/ops/trainers'),
   });
 
   const { data: classes = [] } = useQuery({
@@ -56,6 +69,8 @@ export function WamirCoursesClassesPage(): JSX.Element {
           : editingCourse
             ? null
             : undefined,
+        defaultTrainerId: courseTrainerId || (editingCourse ? null : undefined),
+        defaultClassId: courseClassId || (editingCourse ? null : undefined),
       };
       return apiFetch(editingCourse ? `/wamir/courses/${editingCourse.id}` : '/wamir/courses', {
         method: editingCourse ? 'PATCH' : 'POST',
@@ -63,14 +78,14 @@ export function WamirCoursesClassesPage(): JSX.Element {
       });
     },
     onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: ['wamir'] });
+      setConfirmSaveTarget(null);
       setCourseModalOpen(false);
       setEditingCourse(null);
-      setCourseName('');
-      setCourseDuration('');
       setErrorMsg(null);
+      void queryClient.invalidateQueries({ queryKey: ['wamir'] });
     },
     onError: (err) => {
+      setConfirmSaveTarget(null);
       if (err instanceof ApiError) setErrorMsg(err.message);
     },
   });
@@ -79,7 +94,11 @@ export function WamirCoursesClassesPage(): JSX.Element {
     mutationFn: () => {
       const payload = {
         courseId: selectedCourseId,
+        trainerId: classTrainerId || (editingClass ? null : undefined),
         name: className,
+        roomNumber: roomNumber || (editingClass ? null : undefined),
+        floor: floor || (editingClass ? null : undefined),
+        maxStudents: maxStudents ? Number.parseInt(maxStudents, 10) : editingClass ? null : undefined,
         shift: classShift || (editingClass ? null : undefined),
         academicYear: Number.parseInt(academicYear, 10),
         monthlyTuitionFee: monthlyFee || undefined,
@@ -90,14 +109,14 @@ export function WamirCoursesClassesPage(): JSX.Element {
       });
     },
     onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: ['wamir'] });
+      setConfirmSaveTarget(null);
       setClassModalOpen(false);
       setEditingClass(null);
-      setClassName('');
-      setMonthlyFee('');
       setErrorMsg(null);
+      void queryClient.invalidateQueries({ queryKey: ['wamir'] });
     },
     onError: (err) => {
+      setConfirmSaveTarget(null);
       if (err instanceof ApiError) setErrorMsg(err.message);
     },
   });
@@ -195,12 +214,16 @@ export function WamirCoursesClassesPage(): JSX.Element {
       header: 'Acções',
       render: (c) => (
         <Button
-          variant="secondary"
+          variant="warning"
           className="h-8 px-2.5 text-xs"
           onClick={() => {
             setEditingClass(c);
             setSelectedCourseId(c.courseId);
             setClassName(c.name);
+            setClassTrainerId(c.trainerId ?? '');
+            setRoomNumber(c.roomNumber ?? '');
+            setFloor(c.floor ?? '');
+            setMaxStudents(c.maxStudents ? String(c.maxStudents) : '');
             setClassShift(c.shift ?? 'Manhã');
             setAcademicYear(String(c.academicYear));
             setMonthlyFee(c.monthlyTuitionFee);
@@ -351,6 +374,26 @@ export function WamirCoursesClassesPage(): JSX.Element {
             value={courseDuration}
             onChange={(e) => setCourseDuration(e.target.value)}
           />
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div>
+              <label className="block text-sm font-medium text-slate-700 mb-1">Formador</label>
+              <select value={courseTrainerId} onChange={(e) => setCourseTrainerId(e.target.value)} className="w-full h-10 px-3 rounded-md border border-slate-300 bg-white text-sm">
+                <option value="">Seleccionar formador...</option>
+                {trainers.map((t) => (
+                  <option key={t.id} value={t.id}>{t.fullName} ({t.specialty})</option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="block text-sm font-medium text-slate-700 mb-1">Turma Associada</label>
+              <select value={courseClassId} onChange={(e) => setCourseClassId(e.target.value)} className="w-full h-10 px-3 rounded-md border border-slate-300 bg-white text-sm">
+                <option value="">Seleccionar turma...</option>
+                {classes.map((cl) => (
+                  <option key={cl.id} value={cl.id}>{cl.name} ({cl.academicYear})</option>
+                ))}
+              </select>
+            </div>
+          </div>
           {errorMsg ? (
             <div className="p-2.5 rounded-md bg-red-50 border border-red-200 text-xs text-red-700">
               {errorMsg}
@@ -358,7 +401,7 @@ export function WamirCoursesClassesPage(): JSX.Element {
           ) : null}
           <div className="flex justify-end gap-2">
             <Button
-              variant="secondary"
+              variant="danger"
               onClick={() => {
                 setCourseModalOpen(false);
                 setEditingCourse(null);
@@ -367,7 +410,7 @@ export function WamirCoursesClassesPage(): JSX.Element {
             >
               Cancelar
             </Button>
-            <Button type="submit" disabled={saveCourseMutation.isPending}>
+            <Button variant="success" type="button" onClick={() => setConfirmSaveTarget('course')} disabled={saveCourseMutation.isPending}>
               Guardar Curso
             </Button>
           </div>
@@ -452,6 +495,37 @@ export function WamirCoursesClassesPage(): JSX.Element {
               onChange={(e) => setMonthlyFee(e.target.value)}
             />
           </div>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            <Input
+              label="N.º da Porta / Sala (opcional)"
+              placeholder="Ex.: Sala 04"
+              value={roomNumber}
+              onChange={(e) => setRoomNumber(e.target.value)}
+            />
+            <Input
+              label="Andar / Piso (opcional)"
+              placeholder="Ex.: 1.º Andar"
+              value={floor}
+              onChange={(e) => setFloor(e.target.value)}
+            />
+            <Input
+              label="Limite de Alunos (opcional)"
+              type="number"
+              min={1}
+              placeholder="Ex.: 30"
+              value={maxStudents}
+              onChange={(e) => setMaxStudents(e.target.value)}
+            />
+          </div>
+          <div>
+            <label className="block text-sm font-medium text-slate-700 mb-1">Formador da Turma</label>
+            <select value={classTrainerId} onChange={(e) => setClassTrainerId(e.target.value)} className="w-full h-10 px-3 rounded-md border border-slate-300 bg-white text-sm">
+              <option value="">Seleccionar formador...</option>
+              {trainers.map((t) => (
+                <option key={t.id} value={t.id}>{t.fullName} ({t.specialty})</option>
+              ))}
+            </select>
+          </div>
           {errorMsg ? (
             <div className="p-2.5 rounded-md bg-red-50 border border-red-200 text-xs text-red-700">
               {errorMsg}
@@ -459,7 +533,7 @@ export function WamirCoursesClassesPage(): JSX.Element {
           ) : null}
           <div className="flex justify-end gap-2">
             <Button
-              variant="secondary"
+              variant="danger"
               onClick={() => {
                 setClassModalOpen(false);
                 setEditingClass(null);
@@ -468,12 +542,30 @@ export function WamirCoursesClassesPage(): JSX.Element {
             >
               Cancelar
             </Button>
-            <Button type="submit" disabled={saveClassMutation.isPending}>
+            <Button variant="success" type="button" onClick={() => setConfirmSaveTarget('class')} disabled={saveClassMutation.isPending}>
               Guardar Turma
             </Button>
           </div>
         </form>
       </Modal>
+
+      <ConfirmModal
+        open={confirmSaveTarget !== null}
+        onClose={() => setConfirmSaveTarget(null)}
+        onConfirm={() => {
+          if (confirmSaveTarget === 'course') saveCourseMutation.mutate();
+          else if (confirmSaveTarget === 'class') saveClassMutation.mutate();
+        }}
+        title={confirmSaveTarget === 'course' ? 'Confirmar Curso' : 'Confirmar Turma'}
+        message={
+          confirmSaveTarget === 'course'
+            ? `Confirma guardar o curso "${courseName}"?`
+            : `Confirma guardar a turma "${className}"?`
+        }
+        confirmLabel="Confirmar"
+        variant="primary"
+        loading={saveCourseMutation.isPending || saveClassMutation.isPending}
+      />
     </div>
   );
 }

@@ -30,6 +30,26 @@ export function formatDateMZ(dateInput: Date | string | null | undefined): strin
 }
 
 /**
+ * Formata data e hora exactas no padrão PT-MZ: "DD/MM/AAAA HH:mm"
+ */
+export function formatDateTimeMZ(dateInput: Date | string | null | undefined): string {
+  if (!dateInput) {
+    return '—';
+  }
+  const date = dateInput instanceof Date ? dateInput : new Date(dateInput);
+  if (Number.isNaN(date.getTime())) {
+    return '—';
+  }
+  const day = String(date.getDate()).padStart(2, '0');
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const year = date.getFullYear();
+  const hours = String(date.getHours()).padStart(2, '0');
+  const mins = String(date.getMinutes()).padStart(2, '0');
+
+  return `${day}/${month}/${year} ${hours}:${mins}`;
+}
+
+/**
  * Formata NUIT moçambicano (9 dígitos)
  */
 export function formatNUIT(value: string | null | undefined): string {

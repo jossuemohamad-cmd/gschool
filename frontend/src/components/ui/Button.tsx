@@ -1,6 +1,6 @@
 import type { ButtonHTMLAttributes, ReactNode } from 'react';
 
-type ButtonVariant = 'primary' | 'secondary' | 'danger';
+type ButtonVariant = 'primary' | 'secondary' | 'danger' | 'success' | 'warning';
 
 interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
   variant?: ButtonVariant;
@@ -8,9 +8,11 @@ interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
 }
 
 const VARIANT_CLASSES: Record<ButtonVariant, string> = {
-  primary: 'bg-blue-900 hover:bg-blue-950 text-white border border-transparent',
+  primary: 'bg-blue-600 hover:bg-blue-700 text-white border border-transparent',
+  success: 'bg-emerald-600 hover:bg-emerald-700 text-white border border-transparent',
+  warning: 'bg-amber-500 hover:bg-amber-600 text-white border border-transparent',
+  danger: 'bg-red-600 hover:bg-red-700 text-white border border-transparent',
   secondary: 'bg-white hover:bg-slate-50 text-slate-700 border border-slate-300',
-  danger: 'bg-red-700 hover:bg-red-800 text-white border border-transparent',
 };
 
 export function Button({

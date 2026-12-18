@@ -13,7 +13,7 @@ import {
   Min,
   ValidateNested,
 } from 'class-validator';
-import { WamirAttendanceStatus } from '@prisma/client';
+import { WamirAttendanceStatus, WamirDocumentType } from '@prisma/client';
 
 export class AttendanceRecordInputDto {
   @IsString({ message: 'O ID do aluno é obrigatório.' })
@@ -45,23 +45,63 @@ export class BatchAttendanceDto {
 }
 
 export class CreateWamirTrainerDto {
-  @IsString({ message: 'O nome completo do formador é obrigatório.' })
-  @IsNotEmpty({ message: 'O nome completo do formador é obrigatório.' })
+  @IsString({ message: 'O nome completo é obrigatório.' })
+  @IsNotEmpty({ message: 'O nome completo é obrigatório.' })
   fullName!: string;
 
-  @IsString({ message: 'O telefone do formador é obrigatório.' })
-  @IsNotEmpty({ message: 'O telefone do formador é obrigatório.' })
+  @IsOptional()
+  @IsString({ message: 'O cargo deve ser texto.' })
+  roleTitle?: string;
+
+  @IsOptional()
+  @IsEnum(WamirDocumentType, { message: 'Tipo de documento inválido.' })
+  docType?: WamirDocumentType;
+
+  @IsOptional()
+  @IsString({ message: 'O número de documento deve ser texto.' })
+  docNumber?: string;
+
+  @IsOptional()
+  @IsString({ message: 'URL do documento inválida.' })
+  idDocumentUrl?: string;
+
+  @IsOptional()
+  @IsString({ message: 'URL da fotografia inválida.' })
+  photoUrl?: string;
+
+  @IsString({ message: 'O telefone é obrigatório.' })
+  @IsNotEmpty({ message: 'O telefone é obrigatório.' })
   phone!: string;
+
+  @IsOptional()
+  @IsString({ message: 'Província inválida.' })
+  province?: string;
+
+  @IsOptional()
+  @IsString({ message: 'Cidade inválida.' })
+  city?: string;
+
+  @IsOptional()
+  @IsString({ message: 'Bairro inválido.' })
+  neighborhood?: string;
 
   @IsOptional()
   @IsEmail({}, { message: 'E-mail inválido.' })
   email?: string;
 
-  @IsString({ message: 'A especialidade/área é obrigatória.' })
-  @IsNotEmpty({ message: 'A especialidade/área é obrigatória.' })
-  specialty!: string;
+  @IsOptional()
+  @IsString({ message: 'Nível académico inválido.' })
+  academicLevel?: string;
 
-  @IsNumberString({}, { message: 'Os honorários mensais devem ser numéricos.' })
+  @IsOptional()
+  @IsString({ message: 'A especialidade/curso deve ser texto.' })
+  specialty?: string;
+
+  @IsOptional()
+  @IsString({ message: 'O tipo de salário deve ser FIXED ou HOURLY.' })
+  salaryType?: string;
+
+  @IsNumberString({}, { message: 'O valor do salário/honorários deve ser numérico.' })
   monthlyFee!: string;
 }
 

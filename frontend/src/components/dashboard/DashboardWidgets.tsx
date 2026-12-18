@@ -4,15 +4,7 @@ import { ArrowRight, MoreVertical, TrendingDown, TrendingUp } from 'lucide-react
 import { formatCurrencyMT } from '../../utils/formatters';
 
 export function formatCompactMT(value: number): string {
-  const abs = Math.abs(value);
-  const sign = value < 0 ? '-' : '';
-  if (abs >= 1_000_000) {
-    return `${sign}${(abs / 1_000_000).toFixed(1).replace('.', ',')}M MT`;
-  }
-  if (abs >= 1_000) {
-    return `${sign}${(abs / 1_000).toFixed(1).replace('.', ',')}k MT`;
-  }
-  return `${sign}${Math.round(abs)} MT`;
+  return formatCurrencyMT(value);
 }
 
 function buildSmoothPath(points: Array<{ x: number; y: number }>): string {
@@ -338,9 +330,7 @@ export function SmoothAreaChartCard({
                   className="fill-slate-400 text-[10px]"
                 >
                   {isCurrency
-                    ? tickVal >= 1000
-                      ? `${Math.round(tickVal / 1000)}k`
-                      : Math.round(tickVal)
+                    ? Math.round(tickVal).toLocaleString('pt-PT')
                     : Math.round(tickVal)}
                 </text>
               </g>

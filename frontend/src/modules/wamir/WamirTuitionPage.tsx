@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { AlertTriangle, FileText, MessageCircle, Upload } from 'lucide-react';
+import { AlertTriangle, FileText, Mail, MessageCircle, Settings, Upload } from 'lucide-react';
 import { Badge } from '../../components/ui/Badge';
 import { Button } from '../../components/ui/Button';
 import { ConfirmModal } from '../../components/ui/ConfirmModal';
@@ -14,6 +14,7 @@ import { formatCurrencyMT, formatDateMZ } from '../../utils/formatters';
 import type {
   WamirClassItem,
   WamirCourseItem,
+  WamirSettingsItem,
   WamirTuitionItem,
   WamirTuitionStatus,
 } from './wamir.types';
@@ -23,17 +24,28 @@ import {
   computeTuitionBreakdown,
 } from './wamir.utils';
 
-function buildWhatsAppReminderUrl(t: WamirTuitionItem): string {
-  const digits = t.student.guardianPhone.replace(/\D/g, '');
-  const intlPhone = digits.startsWith('258') ? digits : `258${digits}`;
+function buildTuitionReminderText(t: WamirTuitionItem): string {
   const { remaining } = computeTuitionBreakdown(t);
-  const message =
-    `Exmo(a). Sr(a). ${t.student.guardianName},\n\n` +
+  return (
+    `Exmo(a). Sr(a). ${t.student.guardianName} / Estudante ${t.student.fullName},\n\n` +
     `Lembramos que a propina referente ao mês ${t.referenceMonth} do(a) estudante *${t.student.fullName}* (${t.student.studentCode}) ` +
     `encontra-se com saldo pendente de *${formatCurrencyMT(remaining)}* (vencimento: ${formatDateMZ(t.dueDate)}).\n\n` +
     `Pode regularizar na Tesouraria da *Wamir International School* (Numerário, M-Pesa, e-Mola ou Transferência Bancária).\n` +
-    `Com os melhores cumprimentos,\nTesouraria — Wamir International School`;
-  return `https://wa.me/${intlPhone}?text=${encodeURIComponent(message)}`;
+    `Com os melhores cumprimentos,\nTesouraria — Wamir International School`
+  );
+}
+
+function buildWhatsAppReminderUrl(t: WamirTuitionItem, phoneOverride?: string | null): string {
+  const rawPhone = phoneOverride || t.student.guardianPhone;
+  const digits = rawPhone.replace(/\D/g, '');
+  const intlPhone = digits.startsWith('258') ? digits : `258${digits}`;
+  return `https://wa.me/${intlPhone}?text=${encodeURIComponent(buildTuitionReminderText(t))}`;
+}
+
+function buildMailtoReminderUrl(t: WamirTuitionItem): string {
+  const recipients = [t.student.guardianEmail, t.student.email].filter(Boolean).join(',');
+  const subject = `Aviso de Propina ${t.referenceMonth} — ${t.student.fullName} (${t.student.studentCode})`;
+  return `mailto:${encodeURIComponent(recipients)}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(buildTuitionReminderText(t))}`;
 }
 
 export function WamirTuitionPage(): JSX.Element {
@@ -46,6 +58,10 @@ export function WamirTuitionPage(): JSX.Element {
   const [filterCourseId, setFilterCourseId] = useState('');
   const [filterClassId, setFilterClassId] = useState('');
   const [filterStatus, setFilterStatus] = useState<WamirTuitionStatus | ''>('');
+  const [viewTab, setViewTab] = useState<'ALL' | 'PAID' | 'OVERDUE' | 'DUE_SOON'>('ALL');
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [finePercentInput, setFinePercentInput] = useState('10');
+  const [newCategoryInput, setNewCategoryInput] = useState('');
   const [confirmAction, setConfirmAction] = useState<{
     type: 'pay' | 'exempt';
     tuition: WamirTuitionItem;
@@ -100,15 +116,37 @@ export function WamirTuitionPage(): JSX.Element {
     },
   });
 
+  const { data: settings } = useQuery({
+    queryKey: ['wamir', 'tuition-settings'],
+    queryFn: async () => {
+      const s = await apiFetch<WamirSettingsItem>('/wamir/tuition/settings');
+      setFinePercentInput(String(s.defaultFinePercent ?? '10'));
+      return s;
+    },
+  });
+
+  const saveSettingsMutation = useMutation({
+    mutationFn: (payload: Partial<WamirSettingsItem>) =>
+      apiFetch<WamirSettingsItem>('/wamir/tuition/settings', {
+        method: 'PATCH',
+        body: JSON.stringify(payload),
+      }),
+    onSuccess: () => {
+      setSettingsOpen(false);
+      setInfoMsg('Regras de multa e categorias actualizadas.');
+      void queryClient.invalidateQueries({ queryKey: ['wamir', 'tuition-settings'] });
+    },
+  });
+
   const applyFinesMutation = useMutation({
     mutationFn: () =>
       apiFetch<{ updated: number }>('/wamir/tuition/apply-fines', {
         method: 'POST',
-        body: JSON.stringify({ finePercent: 10 }),
+        body: JSON.stringify({ finePercent: Number.parseFloat(finePercentInput || '10') }),
       }),
     onSuccess: (res) => {
       setErrorMsg(null);
-      setInfoMsg(`Multa automática de 10% aplicada em ${res.updated} propina(s) vencida(s).`);
+      setInfoMsg(`Multa automática de ${finePercentInput}% (após 5 dias de atraso) aplicada em ${res.updated} propina(s).`);
       void queryClient.invalidateQueries({ queryKey: ['wamir', 'tuitions'] });
     },
     onError: (err) => {
@@ -252,11 +290,19 @@ export function WamirTuitionPage(): JSX.Element {
                 href={buildWhatsAppReminderUrl(t)}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="inline-flex items-center gap-1 h-8 px-2.5 rounded-md bg-emerald-50 border border-emerald-200 text-emerald-700 hover:bg-emerald-100 text-xs font-medium whitespace-nowrap"
-                title={`Enviar lembrete WhatsApp para ${t.student.guardianName}`}
+                className="inline-flex items-center gap-1 h-8 px-2.5 rounded-md bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-medium whitespace-nowrap"
+                title={`WhatsApp Encarregado (${t.student.guardianPhone})${t.student.phone ? ` / Aluno (${t.student.phone})` : ''}`}
               >
                 <MessageCircle className="w-3.5 h-3.5" strokeWidth={2} />
                 <span>WhatsApp</span>
+              </a>
+              <a
+                href={buildMailtoReminderUrl(t)}
+                className="inline-flex items-center gap-1 h-8 px-2.5 rounded-md bg-blue-600 hover:bg-blue-700 text-white text-xs font-medium whitespace-nowrap"
+                title="Enviar aviso por E-mail ao aluno e encarregado"
+              >
+                <Mail className="w-3.5 h-3.5" strokeWidth={2} />
+                <span>E-mail</span>
               </a>
               {canExemptTuition ? (
                 <Button
@@ -299,28 +345,90 @@ export function WamirTuitionPage(): JSX.Element {
     },
   ];
 
+  const nowMs = Date.now();
+  const fiveDaysMs = 5 * 24 * 60 * 60 * 1000;
+  const dueSoonList = tuitions.filter(
+    (t) =>
+      t.status === 'PENDING' &&
+      new Date(t.dueDate).getTime() >= nowMs &&
+      new Date(t.dueDate).getTime() - nowMs <= fiveDaysMs,
+  );
+  const paidOrCurrentList = tuitions.filter((t) => t.status === 'PAID' || t.status === 'EXEMPT');
+  const overdueOrUnpaidList = tuitions.filter((t) => t.status === 'OVERDUE' || t.status === 'PENDING');
+  const displayedTuitions =
+    viewTab === 'PAID'
+      ? paidOrCurrentList
+      : viewTab === 'OVERDUE'
+        ? overdueOrUnpaidList
+        : viewTab === 'DUE_SOON'
+          ? dueSoonList
+          : tuitions;
+
+  const triggerBulkEmail = () => {
+    const targets = overdueOrUnpaidList;
+    const emails = Array.from(
+      new Set(targets.flatMap((t) => [t.student.guardianEmail, t.student.email].filter(Boolean) as string[])),
+    );
+    if (emails.length === 0) {
+      setErrorMsg('Nenhum aluno/encarregado com e-mail registado na lista em atraso.');
+      return;
+    }
+    window.location.href = `mailto:?bcc=${encodeURIComponent(emails.join(','))}&subject=${encodeURIComponent(`Aviso de Regularização de Propinas (${refMonth})`)}&body=${encodeURIComponent('Exmo(a). Encarregado(a) / Estudante, lembramos que a propina mensal se encontra pendente na Wamir International School.')}`;
+  };
+
   return (
     <div className="space-y-4">
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-        <p className="text-xs sm:text-sm text-slate-500">
-          Controlo mensal com bolsas/descontos, multas automáticas, pagamentos parciais e cobrança via WhatsApp.
-        </p>
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 bg-slate-50 border border-slate-200 rounded-lg p-3">
+        <div className="flex flex-wrap items-center gap-2">
+          <Button variant={viewTab === 'ALL' ? 'primary' : 'secondary'} className="h-9 text-xs" onClick={() => setViewTab('ALL')}>
+            Todas ({tuitions.length})
+          </Button>
+          <Button variant={viewTab === 'PAID' ? 'success' : 'secondary'} className="h-9 text-xs" onClick={() => setViewTab('PAID')}>
+            Em Dia / Pagos ({paidOrCurrentList.length})
+          </Button>
+          <Button variant={viewTab === 'OVERDUE' ? 'danger' : 'secondary'} className="h-9 text-xs" onClick={() => setViewTab('OVERDUE')}>
+            Em Atraso / Não Pagaram ({overdueOrUnpaidList.length})
+          </Button>
+          <Button variant={viewTab === 'DUE_SOON' ? 'warning' : 'secondary'} className="h-9 text-xs" onClick={() => setViewTab('DUE_SOON')}>
+            A Vencer em 5 dias ({dueSoonList.length})
+          </Button>
+        </div>
         {canManageCash ? (
           <div className="flex flex-wrap items-center gap-2">
+            <Button variant="warning" className="h-9 text-xs" onClick={() => setSettingsOpen(true)}>
+              <Settings className="w-3.5 h-3.5" />
+              <span>Regras ({settings?.defaultFinePercent ?? finePercentInput}%)</span>
+            </Button>
+            <Button variant="primary" className="h-9 text-xs" onClick={triggerBulkEmail}>
+              <Mail className="w-3.5 h-3.5" />
+              <span>Cobrança E-mail em Massa</span>
+            </Button>
             <Button
-              variant="secondary"
+              variant="warning"
+              className="h-9 text-xs"
               onClick={() => applyFinesMutation.mutate()}
               disabled={applyFinesMutation.isPending}
             >
-              <AlertTriangle className="w-4 h-4 text-amber-600" strokeWidth={1.75} />
-              Aplicar Multas (10%)
+              <AlertTriangle className="w-4 h-4" strokeWidth={1.75} />
+              Aplicar Multa ({settings?.defaultFinePercent ?? finePercentInput}%)
             </Button>
-            <Button onClick={() => generateMutation.mutate()} disabled={generateMutation.isPending}>
+            <Button variant="success" className="h-9 text-xs" onClick={() => generateMutation.mutate()} disabled={generateMutation.isPending}>
               Gerar Propinas ({refMonth})
             </Button>
           </div>
         ) : null}
       </div>
+
+      {dueSoonList.length > 0 ? (
+        <div className="p-3 rounded-md bg-amber-50 border border-amber-200 text-xs text-amber-800 flex items-center justify-between">
+          <span>
+            <strong>Alerta (5 dias antes do vencimento):</strong> Existem {dueSoonList.length} propina(s) prestes a vencer.
+          </span>
+          <button type="button" className="underline font-semibold" onClick={() => setViewTab('DUE_SOON')}>
+            Ver lista
+          </button>
+        </div>
+      ) : null}
 
       {errorMsg ? (
         <div className="p-3 rounded-md bg-red-50 border border-red-200 text-xs text-red-700">
@@ -336,7 +444,7 @@ export function WamirTuitionPage(): JSX.Element {
 
       <DataTable
         columns={columns}
-        data={tuitions}
+        data={displayedTuitions}
         keyExtractor={(t) => t.id}
         filters={
           <div className="flex flex-wrap items-center gap-2">
@@ -481,6 +589,7 @@ export function WamirTuitionPage(): JSX.Element {
                 Cancelar
               </Button>
               <Button
+                variant="success"
                 onClick={() => payMutation.mutate(confirmAction.tuition.id)}
                 disabled={payMutation.isPending}
               >
@@ -489,6 +598,72 @@ export function WamirTuitionPage(): JSX.Element {
             </div>
           </div>
         ) : null}
+      </Modal>
+
+      <Modal
+        open={settingsOpen}
+        onClose={() => setSettingsOpen(false)}
+        title="Configurar Multas e Categorias de Propinas"
+        maxWidthClass="max-w-md"
+      >
+        <div className="space-y-4">
+          <Input
+            label="Multa Automática após 5 dias de atraso (%)"
+            type="number"
+            min="0"
+            max="100"
+            step="0.5"
+            value={finePercentInput}
+            onChange={(e) => setFinePercentInput(e.target.value)}
+          />
+          <div>
+            <label className="block text-xs font-medium text-slate-700 mb-1">
+              Categorias Dinâmicas
+            </label>
+            <div className="flex flex-wrap gap-1.5 mb-2">
+              {(settings?.tuitionCategories ?? ['Propina Mensal', 'Taxa de Inscrição', 'Estágio', 'Certificado']).map((cat) => (
+                <Badge key={cat} variant="neutral">{cat}</Badge>
+              ))}
+            </div>
+            <div className="flex gap-2">
+              <input
+                type="text"
+                value={newCategoryInput}
+                onChange={(e) => setNewCategoryInput(e.target.value)}
+                placeholder="Nova categoria..."
+                className="flex-1 h-9 px-3 rounded border border-slate-300 text-sm"
+              />
+              <Button
+                variant="primary"
+                className="h-9 text-xs"
+                disabled={!newCategoryInput.trim() || saveSettingsMutation.isPending}
+                onClick={() => {
+                  const currentCats = settings?.tuitionCategories ?? ['Propina Mensal', 'Taxa de Inscrição', 'Estágio', 'Certificado'];
+                  saveSettingsMutation.mutate({
+                    tuitionCategories: [...currentCats, newCategoryInput.trim()],
+                  });
+                  setNewCategoryInput('');
+                }}
+              >
+                Adicionar
+              </Button>
+            </div>
+          </div>
+          <div className="flex justify-end gap-2 pt-2">
+            <Button variant="danger" onClick={() => setSettingsOpen(false)}>Cancelar</Button>
+            <Button
+              variant="success"
+              disabled={saveSettingsMutation.isPending}
+              onClick={() =>
+                saveSettingsMutation.mutate({
+                  defaultFinePercent: finePercentInput,
+                })
+              }
+            >
+              Guardar Regras
+            </Button>
+          </div>
+        </div>
       </Modal>
 
       <ConfirmModal

@@ -32,6 +32,8 @@ export class WamirCoursesService {
         name: trimmedName,
         monthlyTuitionFee: new Prisma.Decimal(dto.monthlyTuitionFee),
         durationMonths: dto.durationMonths ?? null,
+        defaultTrainerId: dto.defaultTrainerId ?? null,
+        defaultClassId: dto.defaultClassId ?? null,
         active: dto.active ?? true,
       },
       include: {
@@ -69,6 +71,8 @@ export class WamirCoursesService {
           ? new Prisma.Decimal(dto.monthlyTuitionFee)
           : undefined,
         durationMonths: dto.durationMonths !== undefined ? dto.durationMonths : undefined,
+        defaultTrainerId: dto.defaultTrainerId !== undefined ? dto.defaultTrainerId : undefined,
+        defaultClassId: dto.defaultClassId !== undefined ? dto.defaultClassId : undefined,
         active: dto.active,
       },
       include: {

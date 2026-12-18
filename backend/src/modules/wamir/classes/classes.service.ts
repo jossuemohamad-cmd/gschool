@@ -16,6 +16,7 @@ export class WamirClassesService {
       orderBy: [{ academicYear: 'desc' }, { course: { name: 'asc' } }, { name: 'asc' }],
       include: {
         course: true,
+        trainer: true,
         _count: { select: { students: true } },
       },
     });
@@ -37,13 +38,18 @@ export class WamirClassesService {
       data: {
         organizationId,
         courseId: course.id,
+        trainerId: dto.trainerId || null,
         name: dto.name.trim(),
+        roomNumber: dto.roomNumber?.trim() || null,
+        floor: dto.floor?.trim() || null,
         shift: dto.shift?.trim() || null,
         academicYear: dto.academicYear,
+        maxStudents: dto.maxStudents ?? null,
         monthlyTuitionFee,
       },
       include: {
         course: true,
+        trainer: true,
         _count: { select: { students: true } },
       },
     });
@@ -70,15 +76,20 @@ export class WamirClassesService {
       where: { id: existing.id },
       data: {
         courseId: dto.courseId,
+        trainerId: dto.trainerId !== undefined ? dto.trainerId : undefined,
         name: dto.name?.trim(),
+        roomNumber: dto.roomNumber !== undefined ? dto.roomNumber?.trim() || null : undefined,
+        floor: dto.floor !== undefined ? dto.floor?.trim() || null : undefined,
         shift: dto.shift !== undefined ? dto.shift?.trim() || null : undefined,
         academicYear: dto.academicYear,
+        maxStudents: dto.maxStudents !== undefined ? dto.maxStudents : undefined,
         monthlyTuitionFee: dto.monthlyTuitionFee
           ? new Prisma.Decimal(dto.monthlyTuitionFee)
           : undefined,
       },
       include: {
         course: true,
+        trainer: true,
         _count: { select: { students: true } },
       },
     });

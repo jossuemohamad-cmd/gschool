@@ -185,6 +185,15 @@ class LocalDatabase {
         attendances: [],
         trainers: [],
         inventory: [],
+        materialAssignments: [],
+        studentExtras: [],
+        settings: {
+          defaultFinePercent: '10.00',
+          alertDaysBeforeDue: 5,
+          fineDaysAfterDue: 5,
+          customStaffRoles: ['Secretaria', 'Contabilista', 'Segurança', 'Limpeza'],
+          tuitionCategories: ['Propina Mensal', 'Taxa de Inscrição', 'Estágio', 'Certificado', 'Material Didático'],
+        },
       },
       rei: {
         branches: [],
@@ -830,9 +839,12 @@ class LocalDatabase {
       });
       return this.sendJson(res, 200, list);
     }
-    if (apiPath === '/wamir/students' && method === 'POST') {
+    if (apiPath === '/wamir/students' && (method === 'POST') || apiPath === '/wamir/students/portal' && method === 'POST') {
+      const isPortal = apiPath === '/wamir/students/portal';
+      const isBankTransfer = body.paymentMethod === 'Transferência Bancária';
+      const confirmedNow = !isPortal && !isBankTransfer && body.payEnrollmentNow !== false && body.payFirstTuitionNow !== false;
       const openCash = w.cashRegisters.find((c) => c.status === 'OPEN');
-      if (body.payEnrollmentNow !== false && !openCash) {
+      if (confirmedNow && !openCash) {
         return this.sendJson(res, 400, {
           message: 'Não existe nenhum Caixa Diário aberto. Abra o caixa antes de registar movimentos financeiros.',
         });
@@ -849,20 +861,33 @@ class LocalDatabase {
         idDocumentNumber: body.idDocumentNumber,
         idDocumentUrl: body.idDocumentUrl || '',
         photoUrl: body.photoUrl || '',
+        phone: body.phone || null,
+        province: body.province || null,
+        city: body.city || null,
+        neighborhood: body.neighborhood || null,
+        email: body.email || null,
+        academicLevel: body.academicLevel || 'Médio',
         guardianName: body.guardianName,
+        guardianDocType: body.guardianDocType || 'BI',
+        guardianDocNumber: body.guardianDocNumber || null,
         guardianPhone: body.guardianPhone,
         guardianEmail: body.guardianEmail || null,
         classId: body.classId,
-        enrollmentFeePaid: body.payEnrollmentNow !== false,
+        enrollmentSource: isPortal ? 'PORTAL' : 'INTERNAL',
+        paymentMethod: body.paymentMethod || 'Numerário',
+        enrollmentFeePaid: confirmedNow,
+        activationConfirmedAt: confirmedNow ? new Date().toISOString() : null,
         discountPercent: String(body.discountPercent || 0),
         discountReason: body.discountReason || null,
-        status: 'ACTIVE',
+        status: confirmedNow ? 'ACTIVE' : 'INACTIVE',
+        createdAt: new Date().toISOString(),
         schoolClass: cls ? { ...cls, course } : null,
       };
       w.students.unshift(student);
 
-      if (student.enrollmentFeePaid && openCash) {
-        const tx = {
+      if (confirmedNow && openCash) {
+        const monthlyFee = Number(cls?.monthlyTuitionFee || course?.monthlyTuitionFee || 0);
+        const enrollTx = {
           id: uuid(),
           cashRegisterId: openCash.id,
           studentId: student.id,
@@ -875,13 +900,81 @@ class LocalDatabase {
           createdAt: new Date().toISOString(),
           student: { id: student.id, studentCode, fullName: student.fullName },
         };
-        w.transactions.unshift(tx);
+        w.transactions.unshift(enrollTx);
         openCash.currentBalance = (Number(openCash.currentBalance || openCash.openingBalance) + 250).toFixed(2);
+
+        if (monthlyFee > 0) {
+          const refMonth = new Date().toISOString().slice(0, 7);
+          const tuitionTx = {
+            id: uuid(),
+            cashRegisterId: openCash.id,
+            studentId: student.id,
+            type: 'INCOME',
+            category: 'PROPINA',
+            amount: monthlyFee.toFixed(2),
+            paymentMethod: body.paymentMethod || 'Numerário',
+            description: `1.ª Mensalidade (${refMonth}) — ${student.fullName} (${studentCode})`,
+            receiptNumber: `REC-WAM-${String(w.transactions.length + 1).padStart(5, '0')}`,
+            createdAt: new Date().toISOString(),
+            student: { id: student.id, studentCode, fullName: student.fullName },
+          };
+          w.transactions.unshift(tuitionTx);
+          openCash.currentBalance = (Number(openCash.currentBalance || openCash.openingBalance) + monthlyFee).toFixed(2);
+          w.tuitions.unshift({
+            id: uuid(),
+            studentId: student.id,
+            referenceMonth: refMonth,
+            amount: monthlyFee.toFixed(2),
+            discountAmount: '0.00',
+            fineAmount: '0.00',
+            paidAmount: monthlyFee.toFixed(2),
+            dueDate: new Date().toISOString(),
+            paidDate: new Date().toISOString(),
+            status: 'PAID',
+            student,
+          });
+        }
       }
 
       this.save();
       this.enqueueSync(method, apiPath, body, orgCode);
       return this.sendJson(res, 201, { student });
+    }
+    if (apiPath.match(/^\/wamir\/students\/[^/]+\/confirm-payment$/) && method === 'POST') {
+      const studentId = apiPath.split('/')[3];
+      const st = w.students.find((s) => s.id === studentId);
+      if (!st) return this.sendJson(res, 404, { message: 'Aluno não encontrado.' });
+      const openCash = w.cashRegisters.find((c) => c.status === 'OPEN');
+      if (!openCash) return this.sendJson(res, 400, { message: 'Abra o Caixa Diário antes de confirmar pagamentos.' });
+      st.status = 'ACTIVE';
+      st.enrollmentFeePaid = true;
+      st.activationConfirmedAt = new Date().toISOString();
+      const cls = w.classes.find((c) => c.id === st.classId);
+      const course = cls ? w.courses.find((c) => c.id === cls.courseId) : null;
+      const monthlyFee = Number(cls?.monthlyTuitionFee || course?.monthlyTuitionFee || 0);
+      const totalAmt = 250 + monthlyFee;
+      const tx = {
+        id: uuid(),
+        cashRegisterId: openCash.id,
+        studentId: st.id,
+        type: 'INCOME',
+        category: 'INSCRICAO',
+        amount: totalAmt.toFixed(2),
+        paymentMethod: body?.paymentMethod || st.paymentMethod || 'Transferência Bancária',
+        description: `Confirmação Inscrição + Mensalidade — ${st.fullName} (${st.studentCode})`,
+        receiptNumber: `REC-WAM-${String(w.transactions.length + 1).padStart(5, '0')}`,
+        createdAt: new Date().toISOString(),
+        student: { id: st.id, studentCode: st.studentCode, fullName: st.fullName },
+      };
+      w.transactions.unshift(tx);
+      openCash.currentBalance = (Number(openCash.currentBalance || openCash.openingBalance) + totalAmt).toFixed(2);
+      this.save();
+      this.enqueueSync(method, apiPath, body || {}, orgCode);
+      return this.sendJson(res, 200, { student: st, transaction: tx });
+    }
+    if (apiPath === '/wamir/students/cards/batch' && method === 'GET') {
+      const fname = buildDocumentFilename(['Crachas-10-Por-Pagina-A4', new Date().toISOString().slice(0, 10)]);
+      return this.sendPdf(res, fname, 'Wamir International School — Crachas A4 (10 por folha)', w.students.slice(0, 10).map((s) => `${s.studentCode} - ${s.fullName}`));
     }
     if (apiPath.match(/^\/wamir\/students\/[^/]+\/card$/) && method === 'GET') {
       const studentId = apiPath.split('/')[3];
@@ -1049,6 +1142,52 @@ class LocalDatabase {
     }
 
     // Tuition
+    if (apiPath === '/wamir/tuition/settings' && method === 'GET') {
+      return this.sendJson(res, 200, w.settings);
+    }
+    if (apiPath === '/wamir/tuition/settings' && method === 'PATCH') {
+      w.settings = { ...w.settings, ...body };
+      this.save();
+      this.enqueueSync(method, apiPath, body, orgCode);
+      return this.sendJson(res, 200, w.settings);
+    }
+    if (apiPath === '/wamir/ops/inventory/assign' && method === 'GET') {
+      return this.sendJson(res, 200, w.materialAssignments || []);
+    }
+    if (apiPath === '/wamir/ops/inventory/assign' && method === 'POST') {
+      const item = w.inventory.find((i) => i.id === body.itemId);
+      const st = w.students.find((s) => s.id === body.studentId);
+      const qty = Number(body.quantity || 1);
+      if (item) {
+        item.stockQty = Math.max(0, Number(item.stockQty || 0) - qty);
+      }
+      const rec = {
+        id: uuid(),
+        studentId: body.studentId,
+        itemId: body.itemId,
+        quantity: qty,
+        notes: body.notes || null,
+        assignedAt: new Date().toISOString(),
+        student: st ? { id: st.id, studentCode: st.studentCode, fullName: st.fullName } : null,
+        item: item ? { id: item.id, sku: item.sku, name: item.name, category: item.category } : null,
+      };
+      w.materialAssignments.unshift(rec);
+      this.save();
+      this.enqueueSync(method, apiPath, body, orgCode);
+      return this.sendJson(res, 201, rec);
+    }
+    if (apiPath.match(/^\/wamir\/students\/[^/]+\/extras$/) && method === 'GET') {
+      const sid = apiPath.split('/')[3];
+      return this.sendJson(res, 200, (w.studentExtras || []).filter((e) => e.studentId === sid));
+    }
+    if (apiPath.match(/^\/wamir\/students\/[^/]+\/extras$/) && method === 'POST') {
+      const sid = apiPath.split('/')[3];
+      const rec = { id: uuid(), studentId: sid, ...body, recordedAt: new Date().toISOString() };
+      w.studentExtras.unshift(rec);
+      this.save();
+      this.enqueueSync(method, apiPath, body, orgCode);
+      return this.sendJson(res, 201, rec);
+    }
     if (apiPath === '/wamir/tuition' && method === 'GET') {
       return this.sendJson(res, 200, w.tuitions);
     }

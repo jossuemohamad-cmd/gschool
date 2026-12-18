@@ -11,6 +11,28 @@ import { WamirTuitionService } from './tuition.service';
 export class WamirTuitionController {
   constructor(private readonly tuitionService: WamirTuitionService) {}
 
+  @Get('settings')
+  getSettings(@CurrentOrg() organizationId: string) {
+    return this.tuitionService.getSettings(organizationId);
+  }
+
+  @Patch('settings')
+  @Roles('ADMIN_ESCOLA', 'DIRECTOR_ESCOLA', 'TESOURARIA')
+  @Auditable('WamirSettings')
+  updateSettings(
+    @CurrentOrg() organizationId: string,
+    @Body()
+    body: {
+      defaultFinePercent?: number;
+      alertDaysBeforeDue?: number;
+      fineDaysAfterDue?: number;
+      customStaffRoles?: string[];
+      tuitionCategories?: string[];
+    },
+  ) {
+    return this.tuitionService.updateSettings(organizationId, body);
+  }
+
   @Get()
   findAll(
     @CurrentOrg() organizationId: string,

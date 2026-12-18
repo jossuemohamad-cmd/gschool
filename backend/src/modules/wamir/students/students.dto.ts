@@ -21,7 +21,7 @@ export class CreateWamirStudentDto {
   birthDate!: string;
 
   @IsEnum(WamirDocumentType, {
-    message: 'O tipo de documento deve ser BI ou CEDULA.',
+    message: 'O tipo de documento deve ser BI, CEDULA ou PASSPORT_DIRE.',
   })
   idDocumentType!: WamirDocumentType;
 
@@ -36,6 +36,40 @@ export class CreateWamirStudentDto {
   @IsString({ message: 'O upload da fotografia tipo passe é obrigatório.' })
   @IsNotEmpty({ message: 'O upload da fotografia tipo passe é obrigatório.' })
   photoUrl!: string;
+
+  @IsOptional()
+  @IsString({ message: 'O contacto telefónico do aluno deve ser texto.' })
+  phone?: string;
+
+  @IsOptional()
+  @IsString({ message: 'A província deve ser texto.' })
+  province?: string;
+
+  @IsOptional()
+  @IsString({ message: 'A cidade deve ser texto.' })
+  city?: string;
+
+  @IsOptional()
+  @IsString({ message: 'O bairro deve ser texto.' })
+  neighborhood?: string;
+
+  @IsOptional()
+  @IsEmail({}, { message: 'O e-mail do aluno é inválido.' })
+  email?: string;
+
+  @IsOptional()
+  @IsString({ message: 'O nível académico deve ser Médio, Superior ou Equivalente.' })
+  academicLevel?: string;
+
+  @IsOptional()
+  @IsEnum(WamirDocumentType, {
+    message: 'O tipo de documento do encarregado deve ser BI, CEDULA ou PASSPORT_DIRE.',
+  })
+  guardianDocType?: WamirDocumentType;
+
+  @IsOptional()
+  @IsString({ message: 'O número do documento do encarregado deve ser texto.' })
+  guardianDocNumber?: string;
 
   @IsString({ message: 'O nome do encarregado de educação é obrigatório.' })
   @IsNotEmpty({ message: 'O nome do encarregado de educação é obrigatório.' })
@@ -56,6 +90,14 @@ export class CreateWamirStudentDto {
   @IsOptional()
   @IsBoolean({ message: 'O campo de pagamento imediato deve ser booleano.' })
   payEnrollmentNow?: boolean;
+
+  @IsOptional()
+  @IsBoolean({ message: 'O campo de pagamento da primeira mensalidade deve ser booleano.' })
+  payFirstTuitionNow?: boolean;
+
+  @IsOptional()
+  @IsString({ message: 'A origem da inscrição deve ser INTERNAL ou PORTAL.' })
+  enrollmentSource?: string;
 
   @IsOptional()
   @IsString({ message: 'O método de pagamento deve ser um texto válido.' })
